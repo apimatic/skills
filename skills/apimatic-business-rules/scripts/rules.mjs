@@ -5,6 +5,7 @@
 //   node rules.mjs spec   <area|operationId|info>...   what the API definition says, to read and quote from
 //   node rules.mjs quotes                          check that every record's quote is in its source file
 //   node rules.mjs write                           give new records their ids, then write src/rules/ from the records
+//                                                  and copy the business context pages into it
 //   node rules.mjs merge  [<keep-id> <drop-id>...] list likely duplicates; or merge records into the first one
 //   node rules.mjs sample [--percent <n>] [--seed <n>]   pick records at random for the second pass
 //   node rules.mjs review                          apply the second pass's verdicts to the records
@@ -12,7 +13,8 @@
 //
 // Every command takes --input <project root>, the directory that contains src/ (default: the current directory).
 // The records are JSON Lines files in <project root>/rules-work/records/, outside src/, so the CLI never uploads
-// them. No dependencies: Node.js only.
+// them. The docs pages whose knowledge no rule can carry (business context) are listed in
+// <project root>/rules-work/business-context.jsonl. No dependencies: Node.js only.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +30,10 @@ const QUOTE_MAX = 300;
 const WORK = 'rules-work';
 // What codegen copies into the Context Plugin as business-rules/. It turns the planning step on only when
 // rules.md, every-request.md and at least one operations/<area>.md are there; background.md is optional.
-const LAYOUT = ['rules.md', 'every-request.md', 'background.md', 'operations'];
+// It copies the whole folder, so business-context/ (docs pages, copied as they are) reaches the plugin too.
+const CONTEXT = 'business-context';
+const LAYOUT = ['rules.md', 'every-request.md', 'background.md', 'operations', CONTEXT];
+const LAYOUT_DIRS = ['operations', CONTEXT];
 const IGNORED = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 const USAGE = 'usage: node rules.mjs ops|spec|quotes|write|merge|sample|review|check [--input <project root>]';
 
@@ -619,10 +624,11 @@ function quoteProblems(set, spec, prj) {
     });
   }
   const cited = new Set(ok.flatMap((x) => x.r.sources.map((s) => s.path)));
+  const copied = new Set(loadContext(prj).pages.map((c) => c.page));
   for (const f of walk(path.join(prj.src, 'content'))) {
     if (!/\.mdx?$/i.test(f)) continue;
     const p = rel(prj.src, f);
-    if (!cited.has(p)) warnings.push(`no record cites ${p}: fine if it states no business rule; say so in the report`);
+    if (!cited.has(p) && !copied.has(p)) warnings.push(`no record cites ${p}: fine if it states no business rule; say so in the report`);
   }
   return { errors, warnings, checked: ok.length };
 }
@@ -776,7 +782,7 @@ function strayEntries(prj) {
   const say = (p) => `src/rules/${p}: not part of the layout, and everything in src/rules/ is published in the Context Plugin; move it out of src/ (into ${WORK}/, say)`;
   for (const e of fs.readdirSync(prj.rules, { withFileTypes: true })) {
     if (IGNORED.has(e.name)) continue;
-    if (!LAYOUT.includes(e.name) || (e.name === 'operations') !== e.isDirectory()) { errors.push(say(e.name)); continue; }
+    if (!LAYOUT.includes(e.name) || LAYOUT_DIRS.includes(e.name) !== e.isDirectory()) { errors.push(say(e.name)); continue; }
     if (e.name !== 'operations') continue;
     for (const f of fs.readdirSync(path.join(prj.rules, 'operations'), { withFileTypes: true })) {
       if (IGNORED.has(f.name)) continue;
@@ -784,6 +790,104 @@ function strayEntries(prj) {
     }
   }
   return errors;
+}
+
+// ---------- business context ----------
+
+// Docs pages whose knowledge no rule can carry, because it is not about one operation of the definition: a
+// workflow across operations, another system's API (one to migrate from), a mapping between the two, the
+// product's UI. Listed in rules-work/business-context.jsonl, one {"page", "covers"} per line, and copied byte for
+// byte into src/rules/business-context/ at their path under content/, so links between them still work.
+const CONTEXT_LIST = `${WORK}/${CONTEXT}.jsonl`;
+const CONTEXT_ROW = /^\| `business-context\/(.+)` \| (.+) \|$/;
+
+function contextPage(prj, page, covers, at, errors, seen) {
+  if (typeof page !== 'string' || !/^content\/.+\.mdx?$/i.test(page) || page.split('/').includes('..') || page.includes('\\')) {
+    errors.push(`${at}: page must be a .md or .mdx file under content/, relative to src/ (content/guides/migrate.md)`);
+    return null;
+  }
+  if (!isFile(path.join(prj.src, page))) { errors.push(`${at}: src/${page} does not exist`); return null; }
+  if (seen.has(page)) { errors.push(`${at}: src/${page} is listed twice`); return null; }
+  seen.add(page);
+  if (typeof covers !== 'string' || !covers.trim() || /[\r\n|]/.test(covers) || LINE_MARKS.test(covers)) {
+    errors.push(`${at}: covers must be one line, without "|", saying what the page covers`);
+    return null;
+  }
+  return { page, covers: covers.trim(), copy: `${CONTEXT}/${page.slice('content/'.length)}` };
+}
+
+// The pages from rules-work/business-context.jsonl; with no rules-work/, from the table in src/rules/rules.md.
+function loadContext(prj) {
+  const out = { pages: [], errors: [], from: null };
+  const seen = new Set();
+  const list = path.join(prj.root, CONTEXT_LIST);
+  if (isFile(list)) {
+    out.from = CONTEXT_LIST;
+    readText(list).split(/\r?\n/).forEach((line, i) => {
+      if (!line.trim()) return;
+      const at = `${CONTEXT_LIST}:${i + 1}`;
+      let p;
+      try { p = JSON.parse(line); } catch (e) { out.errors.push(`${at}: not one JSON object on one line (${e.message})`); return; }
+      if (!p || typeof p !== 'object' || Array.isArray(p)) { out.errors.push(`${at}: not a JSON object`); return; }
+      const extra = Object.keys(p).filter((k) => !['page', 'covers'].includes(k));
+      if (extra.length) out.errors.push(`${at}: unknown field(s): ${extra.join(', ')}`);
+      const c = contextPage(prj, p.page, p.covers, at, out.errors, seen);
+      if (c) out.pages.push(c);
+    });
+  } else if (!isDir(prj.work) && isFile(path.join(prj.rules, 'rules.md'))) {
+    out.from = 'src/rules/rules.md';
+    readText(path.join(prj.rules, 'rules.md')).split(/\r?\n/).forEach((line, i) => {
+      const m = line.match(CONTEXT_ROW);
+      if (m) {
+        const c = contextPage(prj, `content/${m[1]}`, m[2], `src/rules/rules.md:${i + 1}`, out.errors, seen);
+        if (c) out.pages.push(c);
+      }
+    });
+  }
+  out.pages.sort((a, b) => natural(a.page, b.page));
+  return out;
+}
+
+function writeContext(prj, ctx) {
+  const dir = path.join(prj.rules, CONTEXT);
+  fs.rmSync(dir, { recursive: true, force: true });
+  for (const c of ctx.pages) {
+    const to = path.join(prj.rules, ...c.copy.split('/'));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(path.join(prj.src, ...c.page.split('/')), to);
+  }
+}
+
+// Each copy must be the page byte for byte, and nothing else may be in the folder. A relative link to a page that
+// is not copied cannot be followed in the plugin: a warning, since the page may not need it.
+function contextProblems(prj, ctx) {
+  const errors = [];
+  const warnings = [];
+  const dir = path.join(prj.rules, CONTEXT);
+  const want = new Map(ctx.pages.map((c) => [c.copy, c]));
+  for (const f of walk(dir)) {
+    const name = rel(prj.rules, f);
+    if (!want.has(name)) errors.push(`src/rules/${name}: not a page ${ctx.from ?? CONTEXT_LIST} lists; run \`rules.mjs write\` (never edit src/rules/ by hand)`);
+  }
+  const copied = new Set(ctx.pages.map((c) => c.page));
+  for (const c of ctx.pages) {
+    const to = path.join(prj.rules, ...c.copy.split('/'));
+    const from = path.join(prj.src, ...c.page.split('/'));
+    if (!isFile(to)) { errors.push(`src/rules/${c.copy}: missing; run \`rules.mjs write\``); continue; }
+    if (!fs.readFileSync(to).equals(fs.readFileSync(from))) errors.push(`src/rules/${c.copy}: not a copy of src/${c.page}; run \`rules.mjs write\` (never edit src/rules/ by hand)`);
+    const links = new Set();
+    for (const m of readText(from).matchAll(/\]\(\s*<?([^()\s<>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
+      const target = m[1].replace(/[#?].*$/, '');
+      if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/')) continue;
+      let t = target;
+      try { t = decodeURI(target); } catch { /* keep it as written */ }
+      const p = path.posix.normalize(path.posix.join(path.posix.dirname(c.page), t));
+      if (!/\.mdx?$/i.test(p) || copied.has(p) || links.has(p)) continue;
+      links.add(p);
+      warnings.push(`src/rules/${c.copy} links to ${target}, which is not in ${CONTEXT}/, so the plugin cannot follow the link: fine if the page does not need it; otherwise add src/${p} to ${CONTEXT_LIST}`);
+    }
+  }
+  return { errors, warnings };
 }
 
 // What codegen needs before it adds business-rules/ to the plugin. Names are case-sensitive.
@@ -891,7 +995,7 @@ function parseRule(line) {
   return { loudness, on, does, condition, id, also, sources: srcs, problems };
 }
 
-function renderIndex(spec, parsed, files) {
+function renderIndex(spec, parsed, files, ctx) {
   const unique = new Map();
   for (const r of parsed.rules) if (!unique.has(r.id)) unique.set(r.id, r);
   const all = [...unique.values()];
@@ -909,12 +1013,20 @@ function renderIndex(spec, parsed, files) {
   if (files.has('background.md')) {
     lines.push(`- Rules for jobs the API runs on its own (renewals, retries, webhooks it sends): \`background.md\` (${plural(count('background.md'), 'rule')}).`);
   }
-  lines.push('- Rules by operation: the file below, one section per operation, headed with its route. A rule on several operations is listed under each.', '');
+  lines.push('- Rules by operation: the file below, one section per operation, headed with its route. A rule on several operations is listed under each.');
+  if (ctx.pages.length) {
+    lines.push(`- Business context, for what no one operation's rules carry (a workflow across operations, another system such as one to migrate from, the product's UI): the docs pages in \`${CONTEXT}/\`, copied as they are and listed at the end. When the request touches what a page covers, read the page whole and plan from it, with the rules of every operation its steps call.`);
+  }
+  lines.push('');
   if (rows.length) {
     lines.push('| Operation | File | Rules |', '|---|---|---|');
     for (const s of rows) lines.push(`| ${s.heading} | \`${s.file}\` | ${s.count} |`);
   } else {
     lines.push('No operation has rules yet.');
+  }
+  if (ctx.pages.length) {
+    lines.push('', '| Business context page | Covers |', '|---|---|');
+    for (const c of ctx.pages) lines.push(`| \`${c.copy}\` | ${c.covers} |`);
   }
   return lines.join('\n') + '\n';
 }
@@ -986,7 +1098,8 @@ function cmdQuotes(prj) {
 function cmdWrite(prj) {
   const spec = loadSpec(prj.src);
   const set = requireRecords(prj);
-  const errors = [...checkRecords(set, spec, prj), ...strayEntries(prj)];
+  const ctx = loadContext(prj);
+  const errors = [...checkRecords(set, spec, prj), ...ctx.errors, ...strayEntries(prj)];
   if (errors.length) {
     for (const e of errors) console.log(`error: ${e}`);
     console.log(`${errors.length} error(s); nothing written`);
@@ -999,12 +1112,13 @@ function cmdWrite(prj) {
   fs.mkdirSync(path.join(prj.rules, 'operations'), { recursive: true });
   for (const name of ruleFilesOnDisk(prj).keys()) fs.rmSync(path.join(prj.rules, name));
   for (const [name, text] of files) fs.writeFileSync(path.join(prj.rules, name), text);
+  writeContext(prj, ctx);
   const parsed = readRuleFiles(prj, spec, files);
-  fs.writeFileSync(path.join(prj.rules, 'rules.md'), renderIndex(spec, parsed, files));
+  fs.writeFileSync(path.join(prj.rules, 'rules.md'), renderIndex(spec, parsed, files, ctx));
   const loud = records.filter((r) => r.loudness === 'loud').length;
   const opFiles = [...files.keys()].filter((n) => n.startsWith('operations/')).length;
   console.log(`gave ${plural(assigned, 'new record')} an id`);
-  console.log(`wrote src/rules/: ${plural(records.length, 'rule')} (${loud} loud, ${records.length - loud} silent) in rules.md, every-request.md${files.has('background.md') ? ', background.md' : ''} and ${plural(opFiles, 'operations file')}`);
+  console.log(`wrote src/rules/: ${plural(records.length, 'rule')} (${loud} loud, ${records.length - loud} silent) in rules.md, every-request.md${files.has('background.md') ? ', background.md' : ''} and ${plural(opFiles, 'operations file')}${ctx.pages.length ? `; copied ${plural(ctx.pages.length, 'business context page')} into ${CONTEXT}/` : ''}`);
   if (!opFiles) console.log('warning: no rule is filed under an operation, so codegen will not add business-rules/ to the Context Plugin');
   if (parsed.errors.length) console.log(`${parsed.errors.length} problem(s) in the rule files; run check`);
   return 0;
@@ -1124,12 +1238,14 @@ function cmdCheck(prj) {
   const spec = loadSpec(prj.src);
   const files = ruleFilesOnDisk(prj);
   const parsed = readRuleFiles(prj, spec, files);
-  const errors = [...strayEntries(prj), ...parsed.errors];
-  const warnings = [];
+  const ctx = loadContext(prj);
+  const cp = contextProblems(prj, ctx);
+  const errors = [...strayEntries(prj), ...parsed.errors, ...ctx.errors, ...cp.errors];
+  const warnings = [...cp.warnings];
   const missing = codegenMissing(prj);
   if (missing.length) errors.push(`codegen adds business-rules/ to the Context Plugin only with rules.md, every-request.md and at least one operations/<area>.md; missing: ${missing.join(', ')}`);
   const index = path.join(prj.rules, 'rules.md');
-  if (isFile(index) && readText(index).replace(/\r\n/g, '\n') !== renderIndex(spec, parsed, files)) {
+  if (isFile(index) && readText(index).replace(/\r\n/g, '\n') !== renderIndex(spec, parsed, files, ctx)) {
     errors.push('src/rules/rules.md: not what `rules.mjs write` makes from the rule files (never edit src/rules/ by hand)');
   }
   const set = loadRecords(prj);
@@ -1152,7 +1268,7 @@ function cmdCheck(prj) {
   for (const w of warnings) console.log(`warning: ${w}`);
   for (const e of errors) console.log(`error: ${e}`);
   const n = new Set(parsed.rules.map((r) => r.id)).size;
-  console.log(`${plural(n, 'rule')} in ${plural(parsed.sections.filter((s) => s.count).length, 'operation section')}; ${errors.length} error(s), ${warnings.length} warning(s)`);
+  console.log(`${plural(n, 'rule')} in ${plural(parsed.sections.filter((s) => s.count).length, 'operation section')}${ctx.pages.length ? `, ${plural(ctx.pages.length, 'business context page')}` : ''}; ${errors.length} error(s), ${warnings.length} warning(s)`);
   if (!missing.length) console.log('codegen: business-rules/ will be added to the Context Plugin');
   console.log(errors.length ? 'NOT OK' : 'OK');
   return errors.length ? 1 : 0;
