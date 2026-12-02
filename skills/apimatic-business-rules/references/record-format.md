@@ -99,3 +99,22 @@ Quotes stay in the records: the published lines carry each source's file, not it
 | `background:<job>` | `background.<n>` |
 
 `<n>` counts from 1 per prefix. A removed rule keeps its number, and the number is never given again. An existing set of records may use a namespace (`acme:createOrder.3`); when every id has the same one, new ids get it too.
+
+## The business context list
+
+`rules-work/business-context.jsonl` lists the docs pages to copy into `src/rules/business-context/`, one JSON object per line:
+
+| Field | What it holds |
+|---|---|
+| `page` | The page, relative to `src/`: a `.md` or `.mdx` file under `content/`, such as `content/guides/migrate-from-acme.md` |
+| `covers` | What the page covers, one line without `\|`: the planning step reads it to decide whether to open the page |
+
+`write` copies each page byte for byte to `business-context/<its path under content/>` (`business-context/guides/migrate-from-acme.md`), so relative links between listed pages still work, and adds a table of them, with `covers`, to the end of `rules.md`:
+
+```markdown
+| Business context page | Covers |
+|---|---|
+| `business-context/guides/migrate-from-acme.md` | Moving boards and posts from Acme: reading Acme's API, the field mapping and the order of the calls |
+```
+
+Never edit a copy: change the page under `src/content/`, then run `write`.

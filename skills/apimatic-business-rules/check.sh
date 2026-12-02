@@ -80,7 +80,7 @@ done
 if grep -rqE "src/rules/sources|sources/urls" "$SKILL_DIR/SKILL.md" "$SKILL_DIR/references"; then
   fail "the skill still keeps material in src/rules/, which codegen publishes"
 else
-  pass "nothing but the rule files goes in src/rules/"
+  pass "nothing but the rule files and the business context goes in src/rules/"
 fi
 
 # ─────────────────────────────────────────────
@@ -285,6 +285,86 @@ expect_check_fails "an <on> value outside the list" "edit_record general.jsonl e
 expect_check_fails "a record that write has not numbered" "edit_record general.jsonl background.1 'delete r.id'"
 expect_check_fails "no every-request.md, which codegen needs" "rm src/rules/every-request.md"
 expect_check_fails "no operations file, which codegen needs" "rm src/rules/operations/*.md"
+
+# ─────────────────────────────────────────────
+separator "business context"
+
+LEDGERLY="guides/moving-from-ledgerly.md"
+
+if cmp -s "$EXAMPLE/src/content/$LEDGERLY" "$EXAMPLE/src/rules/business-context/$LEDGERLY" \
+  && grep -qF "| \`business-context/$LEDGERLY\` | Moving plans" "$EXAMPLE/src/rules/rules.md"; then
+  pass "the example copies its business context page as it is, and lists it in rules.md"
+else
+  fail "the example's business context page is not copied as it is, or not listed in rules.md"
+fi
+
+if grep -qF "\"path\":\"content/$LEDGERLY\"" "$EXAMPLE/rules-work/records/subscriptions-and-plans.jsonl" \
+  && ! (cd "$EXAMPLE" && node "$RULES" quotes | grep -qF "no record cites content/$LEDGERLY"); then
+  pass "the example records the rule its business context page states about an operation"
+else
+  fail "the example's business context page has no record, although it states a rule of createSubscription"
+fi
+
+# A business context page is copied whole, but its rule about an operation still needs a record: when none cites
+# the page, quotes and check say so.
+copy_example
+edit_record subscriptions-and-plans.jsonl createSubscription.2 'r.sources = r.sources.filter((s) => s.path !== "content/guides/moving-from-ledgerly.md")'
+(cd "$TMP/p" && node "$RULES" write > /dev/null)
+if (cd "$TMP/p" && node "$RULES" quotes | grep -qF "no record cites content/$LEDGERLY, a business context page") \
+  && (cd "$TMP/p" && node "$RULES" check | grep -qF "no record cites content/$LEDGERLY, a business context page"); then
+  pass "quotes and check warn about a business context page no record cites"
+else
+  fail "quotes or check is silent about a business context page no record cites"
+fi
+
+copy_example
+printf '\n## Extra\n\nA line added later.\n' >> "$TMP/p/src/content/$LEDGERLY"
+(cd "$TMP/p" && node "$RULES" write > /dev/null)
+if cmp -s "$TMP/p/src/content/$LEDGERLY" "$TMP/p/src/rules/business-context/$LEDGERLY" && (cd "$TMP/p" && node "$RULES" check > /dev/null 2>&1); then
+  pass "write copies a changed business context page again"
+else
+  fail "write does not copy a changed business context page again"
+fi
+
+copy_example
+: > "$TMP/p/rules-work/business-context.jsonl"
+(cd "$TMP/p" && node "$RULES" write > /dev/null)
+if [ ! -e "$TMP/p/src/rules/business-context" ] && ! grep -qF 'business-context' "$TMP/p/src/rules/rules.md" && (cd "$TMP/p" && node "$RULES" check > /dev/null 2>&1); then
+  pass "write removes business-context/ and its lines in rules.md when no page is listed"
+else
+  fail "write leaves business-context/ or its lines in rules.md when no page is listed"
+fi
+
+copy_example
+printf 'See [billing](./billing.md) and [the overview](overview.md#top).\n' >> "$TMP/p/src/content/$LEDGERLY"
+(cd "$TMP/p" && node "$RULES" write > /dev/null)
+if (cd "$TMP/p" && node "$RULES" check > "$TMP/out.txt" 2>&1) && [ "$(grep -c "^warning: src/rules/business-context/$LEDGERLY links to" "$TMP/out.txt")" = "2" ]; then
+  pass "check warns about a link to a page that is not business context"
+else
+  fail "check does not warn about a link to a page that is not business context"
+fi
+
+mkdir -p "$TMP/norw" && cp -R "$EXAMPLE/src" "$TMP/norw/"
+if (cd "$TMP/norw" && node "$RULES" check > /dev/null 2>&1); then
+  pass "check without rules-work/ takes the business context pages from rules.md"
+else
+  fail "check without rules-work/ fails on the business context pages"
+fi
+
+copy_example
+echo '{"page": "content/guides/nowhere.md", "covers": "Nothing"}' >> "$TMP/p/rules-work/business-context.jsonl"
+if (cd "$TMP/p" && node "$RULES" write > /dev/null 2>&1); then
+  fail "write runs with a business context page that does not exist"
+else
+  pass "write refuses a business context page that does not exist"
+fi
+
+expect_check_fails "an edited business context copy" "echo 'extra' >> src/rules/business-context/$LEDGERLY"
+expect_check_fails "a file in business-context/ that is not listed" "cp src/content/guides/overview.md src/rules/business-context/guides/"
+expect_check_fails "a business context page that is not copied" "rm -r src/rules/business-context"
+expect_check_fails "a business context page outside content/" "echo '{\"page\": \"spec/openapi.yaml\", \"covers\": \"The definition\"}' >> rules-work/business-context.jsonl"
+expect_check_fails "a business context page listed twice" "head -1 rules-work/business-context.jsonl >> rules-work/business-context.jsonl"
+expect_check_fails "a covers line holding |" "sed -i.bak 's/an older billing tool/an older | billing tool/' rules-work/business-context.jsonl && rm rules-work/business-context.jsonl.bak"
 
 # ─────────────────────────────────────────────
 for project in "$@"; do
