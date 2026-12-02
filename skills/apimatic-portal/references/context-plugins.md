@@ -13,7 +13,7 @@ Source: https://docs.apimatic.io/v4/generate-context-plugins/context-plugins
 
 ## Prerequisites
 
-- The plugin references the SDK source repositories on GitHub, so **publish the SDKs with source code first**: `apimatic sdk publish --publish-type=sourcecode` (see the `apimatic-sdk` skill). This also records the languages in `apimatic.json`.
+- Publishing the SDKs first is **optional**: the plugin bundles an SDK for each language in the `languages` block, published or not. Do not publish an SDK just to build a plugin. If the user has a publishing profile, the CLI recommends publishing with source code first (`apimatic sdk publish --publish-type=sourcecode`, see the `apimatic-sdk` skill) and calls the plugin preview only, but still generates it.
 - These commands build plugins for SDKs generated with Codegen v4, the only generator in CLI v2.
 
 ---
@@ -38,7 +38,7 @@ Source: https://docs.apimatic.io/v4/generate-context-plugins/context-plugins
 
 Optional fields: `author` (`name`, `email`), `license`, `homepage`, `repository`, `pluginKey`. See `apimatic-json.md`.
 
-If `apimatic.json` records no languages (no `languages` block), `plugin generate` also asks which languages to include. Make sure the `languages` block lists the published languages before running it.
+If `apimatic.json` records no languages (no `languages` block), `plugin generate` also asks which languages to include, and stops when there is no terminal to ask in. Make sure the `languages` block lists the languages the plugin should cover (e.g. `"python": {}`) before running it.
 
 ## Step 2: Generate the plugin
 
