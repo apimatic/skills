@@ -298,10 +298,23 @@ else
   fail "the example's business context page is not copied as it is, or not listed in rules.md"
 fi
 
-if (cd "$EXAMPLE" && node "$RULES" quotes | grep -qF "no record cites content/$LEDGERLY"); then
-  fail "quotes warns about a page no record cites although it is business context"
+if grep -qF "\"path\":\"content/$LEDGERLY\"" "$EXAMPLE/rules-work/records/subscriptions-and-plans.jsonl" \
+  && ! (cd "$EXAMPLE" && node "$RULES" quotes | grep -qF "no record cites content/$LEDGERLY"); then
+  pass "the example records the rule its business context page states about an operation"
 else
-  pass "quotes does not warn about a business context page"
+  fail "the example's business context page has no record, although it states a rule of createSubscription"
+fi
+
+# A business context page is copied whole, but its rule about an operation still needs a record: when none cites
+# the page, quotes and check say so.
+copy_example
+edit_record subscriptions-and-plans.jsonl createSubscription.2 'r.sources = r.sources.filter((s) => s.path !== "content/guides/moving-from-ledgerly.md")'
+(cd "$TMP/p" && node "$RULES" write > /dev/null)
+if (cd "$TMP/p" && node "$RULES" quotes | grep -qF "no record cites content/$LEDGERLY, a business context page") \
+  && (cd "$TMP/p" && node "$RULES" check | grep -qF "no record cites content/$LEDGERLY, a business context page"); then
+  pass "quotes and check warn about a business context page no record cites"
+else
+  fail "quotes or check is silent about a business context page no record cites"
 fi
 
 copy_example

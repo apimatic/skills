@@ -56,6 +56,7 @@ The records are the source of `src/rules/`; the next run builds on them. Keep `r
 - About to record what the schema already states (a type, `required`, an enum, a format, a minimum or maximum, a pattern, `readOnly`) → not a business rule, unless the text adds a condition the schema cannot express (see `references/extracting.md`)
 - About to put anything into `src/rules/` yourself, or to write keys, tokens, account or site ids into a rule → everything in `src/rules/` is published in the Context Plugin. Only `rules.mjs write` writes there; working files go in `rules-work/`
 - About to leave knowledge out of the plugin because it names no operation of the definition (a migration from another tool, that tool's API, a mapping, a workflow across operations, the product's UI) → list its page as business context (Step 4), never a rule
+- About to leave a rule unplaced because only a business context page states it (a migration or import guide), or because the definition does not show it → a rule about an operation the definition has is always a record; the copied page does not file it under that operation
 - About to write, trim or summarise a business context page → `write` copies the page whole, as it is; list it or leave it out
 - About to write a quote from memory or in your own words → copy it exactly from the file; `rules.mjs quotes` checks every one
 - About to edit a file in `src/rules/` → change the records, then run `rules.mjs write`
@@ -97,14 +98,14 @@ First, for each group, write what the API definition says about its operations: 
 ### Step 4: Check the quotes, choose the business context, then write
 
 1. Run `node <skill-dir>/scripts/rules.mjs quotes`. Fix every error: copy the quote again, exactly, from the file, or drop the record if the file does not state the rule. Then run it again until it prints `OK`.
-2. Read each "no record cites" warning. It is fine when that page states no business rule; otherwise read the page and record its rules, or list it as business context (next item).
+2. Read each "no record cites" warning. It is fine when that page states no business rule; otherwise read the page and record its rules, even when it is business context too (next item).
 3. Choose the business context: the docs pages that hold knowledge an app needs but no rule can carry, because it is not about one operation of the definition. Such a page describes a workflow across operations (a migration, an import, an onboarding), another system's API (a tool to migrate from, a partner), a mapping between that system and this API, or the product's UI (its widgets, embeds or components). The statements the groups could not place, in `rules-work/groups.md`, point to them. List each page in `rules-work/business-context.jsonl`, one line per page, with what it covers in one line:
 
    ```json
    {"page": "content/guides/migrate-from-acme.md", "covers": "Moving boards and posts from Acme: reading Acme's API, the field mapping and the order of the calls"}
    ```
 
-   A page can have records and be business context too, when it holds both. Leave out a page whose knowledge the records already carry, a page with nothing an app needs (marketing, plans for the future), and a page that holds keys, tokens, account or site ids: `write` copies each listed page whole, as it is, and everything in `src/rules/` is published. With no such page, write no file.
+   Listing a page never stands in for its records: a page that also states business rules of this API has records and is business context too. Leave out a page whose knowledge the records already carry, a page with nothing an app needs (marketing, plans for the future), and a page that holds keys, tokens, account or site ids: `write` copies each listed page whole, as it is, and everything in `src/rules/` is published. With no such page, write no file.
 4. Run `node <skill-dir>/scripts/rules.mjs write`. It gives every new record its id, writes `src/rules/`, and copies the business context pages into `src/rules/business-context/` at their path under `content/`, with a table of them in `rules.md`, the index the plugin's planning step opens first.
 
 ### Step 5: Merge duplicates
@@ -133,7 +134,7 @@ Tell the user, briefly:
 - how many rules, loud and silent (the first line of `src/rules/rules.md`), how many operations have rules, and how many rules are for every request and for background jobs;
 - the second pass: how many records were checked, and how many were confirmed, corrected and rejected;
 - the docs pages that state no business rule (exactly the pages `check` still warns about), and anything you could not read;
-- the business context pages, and the statements you could not place (about an endpoint the definition does not have) that no business context page carries;
+- the business context pages, and the statements about an endpoint the definition does not have that no business context page carries (a rule about an operation it has is a record, never one of these);
 - conflicts between the definition and the docs;
 - your questions, all together;
 - in one line: the rules come only from the API definition and the docs and were not tested against the API; they assume both are accurate and up to date with the live API (its sandbox);
@@ -144,7 +145,7 @@ Tell the user, briefly:
 When the API definition or the docs change, or the user asks to update the rules, do Step 1 first (it sends you here), then:
 
 1. Run `quotes`. Each error names a record whose quote is no longer in its file. Read the file again and either fix the record (its id stays) or remove it: replace the record's line with `{"id": "<its id>", "removed": "<why>"}`.
-2. Find the operations and pages that are new or changed: compare `ops` and the files under `src/content/` with `rules-work/groups.md`, and use the files' dates or the project's git history. Extract their rules as in Step 3, adding records to the groups' files. Update `groups.md`. A changed business context page needs nothing more: `write` copies it again. Decide about a new page in Step 4.
+2. Find the operations and pages that are new or changed: compare `ops` and the files under `src/content/` with `rules-work/groups.md`, and use the files' dates or the project's git history. Extract their rules as in Step 3, adding records to the groups' files. Update `groups.md`, and recheck its notes of statements not placed: one about an operation the definition has is a rule an earlier run missed. A changed business context page is a changed page like any other: extract its rules, and `write` copies it again. Decide about a new page in Step 4.
 3. Then Steps 4 to 8. New records take the next free number; ids never change.
 
 ## References

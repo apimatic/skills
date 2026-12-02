@@ -628,7 +628,12 @@ function quoteProblems(set, spec, prj) {
   for (const f of walk(path.join(prj.src, 'content'))) {
     if (!/\.mdx?$/i.test(f)) continue;
     const p = rel(prj.src, f);
-    if (!cited.has(p) && !copied.has(p)) warnings.push(`no record cites ${p}: fine if it states no business rule; say so in the report`);
+    if (cited.has(p)) continue;
+    // A business context page is copied whole, but a planner reads an operation's rules, not the page: a rule of
+    // this API that the page states still needs its record.
+    warnings.push(copied.has(p)
+      ? `no record cites ${p}, a business context page: fine if it states no business rule of this API (another system's rules are not). A rule it states about an operation of the definition needs a record, even one the definition does not show or the page states for an import: the copy does not file it under the operation. Recheck any note in ${WORK}/groups.md that left one unplaced`
+      : `no record cites ${p}: fine if it states no business rule; say so in the report`);
   }
   return { errors, warnings, checked: ok.length };
 }
