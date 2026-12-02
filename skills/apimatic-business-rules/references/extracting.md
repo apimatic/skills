@@ -49,7 +49,7 @@ A rule belongs to the group that owns the operation whose request it governs. If
 - **The outcome** is only what the source states: a status the text names, the error code or message exactly as written, the silent effect. When it states none, leave all three `null`.
 - **`loud` or `silent`** follows the outcome: an error the API returns is `loud`; a result with no error is `silent`. When the source says the API refuses or rejects but gives no status, it is still `loud`.
 - **`app_must`** is what a careful app does about the rule, one imperative sentence that follows from the source: "Send currency when the subscription must be billed in another currency", not "Handle currencies correctly".
-- **A statement about an endpoint the API definition does not have** gets no record. Note it in `rules-work/groups.md`, under the group, with its page, for the report. The same goes for knowledge that is not about one operation: a workflow across operations, a mapping to another system, the product's UI. Such a page can still reach the plugin whole, as business context (Step 4 of `SKILL.md`).
+- **A statement about an endpoint the API definition does not have** gets no record. Note it in `rules-work/groups.md`, under the group, with its page, for the report. The same goes for knowledge about another system (a mapping to it) or the product's UI: such a page can still reach the plugin whole, as business context (Step 4 of `SKILL.md`). Steps across this API's own operations are not unplaced: record each as an `order` rule on the operation that must come later.
 
 ## When sources disagree
 

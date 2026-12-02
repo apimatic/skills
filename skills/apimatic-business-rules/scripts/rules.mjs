@@ -794,9 +794,9 @@ function strayEntries(prj) {
 
 // ---------- business context ----------
 
-// Docs pages whose knowledge no rule can carry, because it is not about one operation of the definition: a
-// workflow across operations, another system's API (one to migrate from), a mapping between the two, the
-// product's UI. Listed in rules-work/business-context.jsonl, one {"page", "covers"} per line, and copied byte for
+// Docs pages whose knowledge no rule can carry, because it is not about the definition's operations: another
+// system's API (one to migrate from), a mapping between the two, the product's UI. A page about this API alone,
+// even a workflow across its operations, is never business context: its steps are order rules. Listed in rules-work/business-context.jsonl, one {"page", "covers"} per line, and copied byte for
 // byte into src/rules/business-context/ at their path under content/, so links between them still work.
 const CONTEXT_LIST = `${WORK}/${CONTEXT}.jsonl`;
 const CONTEXT_ROW = /^\| `business-context\/(.+)` \| (.+) \|$/;
@@ -884,7 +884,7 @@ function contextProblems(prj, ctx) {
       const p = path.posix.normalize(path.posix.join(path.posix.dirname(c.page), t));
       if (!/\.mdx?$/i.test(p) || copied.has(p) || links.has(p)) continue;
       links.add(p);
-      warnings.push(`src/rules/${c.copy} links to ${target}, which is not in ${CONTEXT}/, so the plugin cannot follow the link: fine if the page does not need it; otherwise add src/${p} to ${CONTEXT_LIST}`);
+      warnings.push(`src/rules/${c.copy} links to ${target}, which is not in ${CONTEXT}/, so the plugin cannot follow the link: fine when that page is about this API alone, since its rules are in the rule files; add src/${p} to ${CONTEXT_LIST} only when it is business context itself (SKILL.md Step 4)`);
     }
   }
   return { errors, warnings };
@@ -1015,7 +1015,7 @@ function renderIndex(spec, parsed, files, ctx) {
   }
   lines.push('- Rules by operation: the file below, one section per operation, headed with its route. A rule on several operations is listed under each.');
   if (ctx.pages.length) {
-    lines.push(`- Business context, for what no one operation's rules carry (a workflow across operations, another system such as one to migrate from, the product's UI): the docs pages in \`${CONTEXT}/\`, copied as they are and listed at the end. When the request touches what a page covers, read the page whole and plan from it, with the rules of every operation its steps call.`);
+    lines.push(`- Business context, for what no one operation's rules carry (another system, such as one to migrate from, and the product's UI): the docs pages in \`${CONTEXT}/\`, copied as they are and listed at the end. When the request touches what a page covers, read the page whole and plan from it, with the rules of every operation its steps call.`);
   }
   lines.push('');
   if (rows.length) {
