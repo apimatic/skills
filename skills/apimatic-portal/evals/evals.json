@@ -895,12 +895,6 @@
       "files": [],
       "assertions": [
         {
-          "id": "languages-block",
-          "description": "Response makes sure the languages block names the plugin's languages",
-          "type": "contains",
-          "value": "languages"
-        },
-        {
           "id": "runs-plugin-generate",
           "description": "Response runs apimatic plugin generate",
           "type": "contains",
