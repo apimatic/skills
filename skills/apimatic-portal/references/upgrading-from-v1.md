@@ -41,7 +41,7 @@ Read `src/APIMATIC-BUILD.json` and map what has a v2 equivalent:
 | Header links in `src/components/header.html` | `portal.navigation.links` |
 | `languageConfig` keys (`csharp`, `python`, `typescript`) and `portalSettings.languageSettings` (`cs_net_standard_lib`, `python_generic_lib`, `ts_generic_lib`) | `languages` → `"csharp": {}`, `"python": {}`, `"typescript": {}`. `http` has no equivalent |
 | `languageConfig.*.packageSettings` / published SDK details | Re-run `apimatic sdk publish`, which records releases in `languages` |
-| `src/plugin-config.json` | Re-run `apimatic sdk publish` and `apimatic plugin generate`, which write `languages` and `plugin`; then delete `plugin-config.json` |
+| `src/plugin-config.json` | Re-run `apimatic plugin generate`, which writes `plugin` and `languages`; then delete `plugin-config.json` |
 
 A portal needs at least one language. Languages other than C#, Python, and TypeScript (Java, PHP, Ruby, Go) are not available in CLI v2 yet — tell the user which ones will be dropped.
 

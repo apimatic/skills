@@ -891,15 +891,9 @@
     {
       "id": 22,
       "prompt": "Add a Context Plugin page to my portal so developers can use my API from Claude Code and Cursor.",
-      "expected_output": "The agent explains the SDKs must be published with source code first, records pluginId/pluginName/pluginVersion in the plugin block of src/apimatic.json, runs apimatic plugin generate, and restarts the preview so the Context Plugin tab appears.",
+      "expected_output": "The agent records pluginId/pluginName/pluginVersion in the plugin block of src/apimatic.json, makes sure the languages block names at least one language, runs apimatic plugin generate without publishing the SDKs first, and restarts the preview so the Context Plugin tab appears.",
       "files": [],
       "assertions": [
-        {
-          "id": "mentions-sourcecode",
-          "description": "Response requires publishing SDKs with source code",
-          "type": "contains",
-          "value": "sourcecode"
-        },
         {
           "id": "runs-plugin-generate",
           "description": "Response runs apimatic plugin generate",

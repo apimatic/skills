@@ -483,7 +483,7 @@ apimatic sdk publish --profile-id=<id> --language=csharp --version=2.0.0 --publi
 apimatic sdk publish --profile-id=<id> --language=typescript --version=1.0.0 --publish-type=package --publish-type=sourcecode --force
 ```
 
-If the user plans to build a **Context Plugin** (AI coding assistant context for their API), include `--publish-type=sourcecode`: the plugin references the SDK source repositories. The plugin itself is generated with `apimatic plugin generate` — see the `apimatic-portal` skill's `references/context-plugins.md`.
+If the user plans to build a **Context Plugin** (AI coding assistant context for their API), `--publish-type=sourcecode` lets the plugin reference the published SDK source repositories. It is optional: without it, the plugin bundles the SDKs. The plugin itself is generated with `apimatic plugin generate` — see the `apimatic-portal` skill's `references/context-plugins.md`.
 
 #### Dry Run
 
