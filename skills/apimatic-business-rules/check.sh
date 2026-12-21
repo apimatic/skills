@@ -207,6 +207,28 @@ else
   fail "check fails on two operations in one area that share an operationId"
 fi
 
+mkdir -p "$TMP/crlf/src/spec" "$TMP/crlf/rules-work/records"
+cat > "$TMP/crlf/src/spec/api.yaml" <<'EOF'
+openapi: 3.0.3
+info: {title: Crlf Example, version: '1'}
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      description: "Creates an order.\r\nAn empty order is refused with 400.\tIt is never stored. A draft order\
+        \ expires after a day."
+      responses:
+        '200': {description: OK}
+EOF
+cat > "$TMP/crlf/rules-work/records/orders.jsonl" <<'EOF'
+{"operations": ["createOrder"], "on": "-", "does": "errors", "loudness": "loud", "condition": "The order is empty", "provider_outcome": {"status": 400, "error": null, "effect": null}, "app_must": "Send at least one line.", "sources": [{"kind": "spec", "path": "spec/api.yaml", "line": null, "quote": "Creates an order. An empty order is refused with 400. It is never stored. A draft order expires after a day."}], "conflict": null}
+EOF
+if (cd "$TMP/crlf" && node "$RULES" quotes > "$TMP/out.txt" 2>&1); then
+  pass "quotes reads the escapes and line continuations of a double-quoted YAML string"
+else
+  fail "quotes misses a quote across \\r\\n or \\t in a double-quoted YAML string:"; cat "$TMP/out.txt"
+fi
+
 # ─────────────────────────────────────────────
 separator "merge, sample and review"
 
@@ -344,6 +366,16 @@ else
   fail "check does not warn about a link to a page that is not business context"
 fi
 
+copy_example
+printf 'See [the overview](/guides/overview), <Card href="/guides/billing">Billing</Card> and [the reference](/api/orders/createOrder).\n' >> "$TMP/p/src/content/$LEDGERLY"
+(cd "$TMP/p" && node "$RULES" write > /dev/null)
+if (cd "$TMP/p" && node "$RULES" check > "$TMP/out.txt" 2>&1) && [ "$(grep -c "^warning: src/rules/business-context/$LEDGERLY links to /guides/" "$TMP/out.txt")" = "2" ] \
+  && ! grep -qF 'links to /api/' "$TMP/out.txt"; then
+  pass "check warns about a site-path link or an href to a docs page that is not business context"
+else
+  fail "check does not warn about a site-path link or an href to a docs page that is not business context:"; cat "$TMP/out.txt"
+fi
+
 mkdir -p "$TMP/norw" && cp -R "$EXAMPLE/src" "$TMP/norw/"
 if (cd "$TMP/norw" && node "$RULES" check > /dev/null 2>&1); then
   pass "check without rules-work/ takes the business context pages from rules.md"
@@ -365,6 +397,373 @@ expect_check_fails "a business context page that is not copied" "rm -r src/rules
 expect_check_fails "a business context page outside content/" "echo '{\"page\": \"spec/openapi.yaml\", \"covers\": \"The definition\"}' >> rules-work/business-context.jsonl"
 expect_check_fails "a business context page listed twice" "head -1 rules-work/business-context.jsonl >> rules-work/business-context.jsonl"
 expect_check_fails "a covers line holding |" "sed -i.bak 's/an older billing tool/an older | billing tool/' rules-work/business-context.jsonl && rm rules-work/business-context.jsonl.bak"
+
+# ─────────────────────────────────────────────
+separator "definitions merged by APIMATIC-META.json"
+
+# A made-up project of three folders merged into one API, and what `apimatic api transform --format=apimatic` returns
+# for it (each endpoint's Name, Group, HTTPMethod and Route, in its order), so these checks need no network:
+# - alpha and gamma both have GET /status, on different servers: the merge keeps both and names gamma's getStatus1
+#   (with ConflictStrategy KeepRight it renames alpha's instead);
+# - alpha and beta have the same GET /ping on the same server: the merge folds beta's into alpha's;
+# - getThing and listItems are each in two areas; GET /reports has no operationId, so the merge names it from its
+#   summary; one path is long enough to be written as an explicit YAML key; the metadata removes the operations
+#   tagged "unclassified".
+MB="$TMP/merged-base"
+mkdir -p "$MB/src/spec/alpha" "$MB/src/spec/beta" "$MB/src/spec/gamma" "$MB/rules-work/records"
+cat > "$MB/src/spec/APIMATIC-META.json" <<'EOF'
+{"MergeConfiguration": {"MergeApis": true, "MergedApiName": "Merged Example", "MergeOrderOfDirectories": ["alpha", "beta", "gamma"]},
+ "RemoveEndpointsWithTags": ["unclassified"]}
+EOF
+cat > "$MB/src/spec/alpha/alpha.yaml" <<'EOF'
+openapi: 3.0.3
+info:
+  title: Alpha API
+  version: '1'
+servers:
+  - url: https://api.example.com
+paths:
+  /items:
+    get:
+      operationId: listItems
+      tags: [Items]
+      description: Lists items. Archived items are left out.
+      responses:
+        '200': {description: OK}
+  /reports:
+    get:
+      tags: [Items]
+      summary: List Reports
+      description: Reports are kept for a year.
+      responses:
+        '200': {description: OK}
+  /status:
+    get:
+      operationId: getStatus
+      tags: [Health]
+      description: The status of Alpha is cached for a minute.
+      responses:
+        '200': {description: OK}
+  /ping:
+    get:
+      operationId: ping
+      tags: [Health]
+      description: Answers within a second.
+      responses:
+        '200': {description: OK}
+  /things/{id}:
+    get:
+      operationId: getThing
+      tags: [Things]
+      description: A deleted thing is refused with 410.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: OK}
+  ? /things/{id}/a-path-long-enough-that-a-yaml-writer-makes-it-an-explicit-key/confirm
+  : post:
+      operationId: confirmThing
+      tags: [Things]
+      description: A thing can be confirmed once; a second time is refused with 409.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: OK}
+EOF
+cat > "$MB/src/spec/beta/beta.yaml" <<'EOF'
+openapi: 3.0.3
+info:
+  title: Beta API
+  version: '1'
+servers:
+  - url: https://api.example.com
+paths:
+  /ping:
+    get:
+      operationId: ping
+      tags: [Health]
+      description: Answers within a second, from Beta.
+      responses:
+        '200': {description: OK}
+  /items:
+    get:
+      operationId: listItems
+      tags: [Stock]
+      description: Lists the items in stock. An item out of stock is left out.
+      responses:
+        '200': {description: OK}
+  /widgets/{id}:
+    get:
+      operationId: getThing
+      tags: [Widgets]
+      description: A widget is visible only to its owner.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: OK}
+    delete:
+      operationId: removeWidget
+      tags: [unclassified]
+      description: Removes a widget.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '204': {description: Removed}
+EOF
+cat > "$MB/src/spec/gamma/gamma.yaml" <<'EOF'
+openapi: 3.0.3
+info:
+  title: Gamma API
+  version: '1'
+servers:
+  - url: https://gamma.example.com
+paths:
+  /status:
+    get:
+      operationId: getStatus
+      tags: [Health]
+      description: The status of Gamma is never cached.
+      responses:
+        '200': {description: OK}
+EOF
+cat > "$TMP/merged-default.json" <<'EOF'
+{"Name":"Merged Example","Endpoints":[
+ {"Name":"listItems","Group":"Items","HTTPMethod":"GET","Route":"/items"},
+ {"Name":"List Reports","Group":"Items","HTTPMethod":"GET","Route":"/reports"},
+ {"Name":"getStatus","Group":"Health","HTTPMethod":"GET","Route":"/status"},
+ {"Name":"ping","Group":"Health","HTTPMethod":"GET","Route":"/ping"},
+ {"Name":"getStatus1","Group":"Health","HTTPMethod":"GET","Route":"/status"},
+ {"Name":"getThing","Group":"Things","HTTPMethod":"GET","Route":"/things/{id}"},
+ {"Name":"confirmThing","Group":"Things","HTTPMethod":"POST","Route":"/things/{id}/a-path-long-enough-that-a-yaml-writer-makes-it-an-explicit-key/confirm"},
+ {"Name":"listItems","Group":"Stock","HTTPMethod":"GET","Route":"/items"},
+ {"Name":"getThing","Group":"Widgets","HTTPMethod":"GET","Route":"/widgets/{id}"}]}
+EOF
+sed 's/"getStatus","Group"/"KEEP","Group"/; s/"getStatus1","Group"/"getStatus","Group"/; s/"KEEP","Group"/"getStatus1","Group"/' "$TMP/merged-default.json" > "$TMP/merged-keepright.json"
+
+M="$TMP/m"
+copy_merged() { rm -rf "$M" && cp -R "$MB" "$M"; }
+# `merged --from` a saved answer (default: the default settings'), then `ops` into $TMP/ops.txt.
+merged_ops() { (cd "$M" && node "$RULES" merged --from "${1:-$TMP/merged-default.json}" > /dev/null && node "$RULES" ops > "$TMP/ops.txt" 2>&1); }
+# The command fails in the copy at $M, and what it prints holds the text.
+fails_saying() {
+  local label="$1" text="$2"; shift 2
+  if (cd "$M" && "$@" > "$TMP/out.txt" 2>&1); then
+    fail "$label: it succeeded"
+  elif grep -qF -- "$text" "$TMP/out.txt" && ! grep -qE '^\s+at ' "$TMP/out.txt"; then
+    pass "$label"
+  else
+    fail "$label: it did not say \"$text\" (or printed a stack trace):"; cat "$TMP/out.txt"
+  fi
+}
+in_ops() { grep -qF -- "$1" "$TMP/ops.txt"; }
+
+copy_merged
+fails_saying "ops asks for \`rules.mjs merged\` before it lists merged definitions" 'rules.mjs merged' node "$RULES" ops
+
+if merged_ops && in_ops 'Merged Example: 9 operations in 5 areas (3 definitions merged by src/spec/APIMATIC-META.json)'; then
+  pass "ops lists the merged API's operations, from every folder it merges"
+else
+  fail "ops does not list the merged API's operations:"; cat "$TMP/ops.txt"
+fi
+
+if in_ops '## `GET /status` (`getStatus`)   (alpha/)' && in_ops '## `GET /status` (`getStatus1`)   [name it getStatus1]   (gamma/)'; then
+  pass "ops gives two operations on one route the merged API's names, and the folder of each"
+else
+  fail "ops does not give two operations on one route the merged API's names"
+fi
+
+if in_ops '[name it things.getThing]' && in_ops '[name it widgets.getThing]' && in_ops '[name it items.listItems]' && in_ops '[name it stock.listItems]'; then
+  pass "ops names a name two areas share by its area, also on a route two areas share"
+else
+  fail "ops does not tell apart a name two areas share"
+fi
+
+if in_ops '## `GET /reports` (`List Reports`)   [name it list-reports]   (alpha/)'; then
+  pass "ops keys a merged name that rule ids cannot hold by its slug"
+else
+  fail "ops does not key a merged name that rule ids cannot hold"
+fi
+
+if in_ops '(`confirmThing`)'; then
+  pass "ops reads a path written as an explicit YAML key"
+else
+  fail "ops misses a path written as an explicit YAML key"
+fi
+
+if sed -n '/^Merged into an identical operation/,/^$/p' "$TMP/ops.txt" | grep -qF 'GET /ping (ping)   src/spec/beta/beta.yaml   [name it ping]'; then
+  pass "ops lists an operation the merge folded, with the operation that took it"
+else
+  fail "ops does not list an operation the merge folded"
+fi
+
+if sed -n '/^Not in the merged API/,/^$/p' "$TMP/ops.txt" | grep -qF 'DELETE /widgets/{id} (removeWidget)' \
+  && ! sed -n '/^Not in the merged API/,/^$/p' "$TMP/ops.txt" | grep -qF '/ping'; then
+  pass "ops lists only the operations the merge removed as given no rules"
+else
+  fail "ops does not list the operations the merge removed, and only them"
+fi
+
+copy_merged
+sed -i.bak 's/"MergedApiName": "Merged Example",/"MergedApiName": "Merged Example", "MergeSettings": {"ConflictStrategy": "KeepRight"},/' "$M/src/spec/APIMATIC-META.json" && rm "$M/src/spec/APIMATIC-META.json.bak"
+if merged_ops "$TMP/merged-keepright.json" && in_ops '## `GET /status` (`getStatus1`)   [name it getStatus1]   (alpha/)' && in_ops '## `GET /status` (`getStatus`)   (gamma/)'; then
+  pass "ops pairs operations on one route by their order when the merge renames the first one"
+else
+  fail "ops pairs operations on one route by name when the merge renames the first one:"; cat "$TMP/ops.txt"
+fi
+
+copy_merged && merged_ops
+if [ "$(cd "$M" && node "$RULES" spec info | grep -c 'The API as a whole')" = 3 ] \
+  && (cd "$M" && node "$RULES" spec info | grep -qF "holds only for the operations of this definition: file a rule from it under each of them, and as a rule for every request only when every definition states it. They are: \`getStatus1\`.") \
+  && (cd "$M" && node "$RULES" spec Health | grep -qF '(`getStatus1`)   [name it getStatus1]   (src/spec/gamma/gamma.yaml:'); then
+  pass "spec reads every merged definition with its own operations, and points at each operation in its own file"
+else
+  fail "spec does not read every merged definition"
+fi
+
+record() { # <operation key> <source path under src/> <quote>: one record
+  node -e 'const [k, p, q] = process.argv.slice(1); console.log(JSON.stringify({operations: [k], on: "other", does: "values", loudness: "silent", condition: `What ${k} says`, provider_outcome: {status: null, error: null, effect: null}, app_must: "Follow it.", sources: [{kind: "spec", path: p, line: null, quote: q}], conflict: null}))' "$1" "$2" "$3"
+}
+{
+  record getStatus spec/alpha/alpha.yaml 'The status of Alpha is cached for a minute.'
+  record getStatus1 spec/gamma/gamma.yaml 'The status of Gamma is never cached.'
+  record items.listItems spec/alpha/alpha.yaml 'Archived items are left out.'
+  record stock.listItems spec/beta/beta.yaml 'An item out of stock is left out.'
+  record widgets.getThing spec/beta/beta.yaml 'A widget is visible only to its owner.'
+  record list-reports spec/alpha/alpha.yaml 'Reports are kept for a year.'
+  record confirmThing spec/alpha/alpha.yaml 'A thing can be confirmed once; a second time is refused with 409.'
+  record ping spec/beta/beta.yaml 'Answers within a second, from Beta.'
+} > "$M/rules-work/records/all.jsonl"
+if (cd "$M" && node "$RULES" quotes > "$TMP/quotes.txt" && node "$RULES" write > /dev/null && node "$RULES" check > "$TMP/out.txt" 2>&1) \
+  && ! grep -q '^warning: rules-work/records' "$TMP/quotes.txt" \
+  && [ "$(grep -c '^## `GET /status`' "$M/src/rules/operations/health.md")" = 2 ] \
+  && grep -qF '## `GET /items` (`listItems`)' "$M/src/rules/operations/items.md" && grep -qF '## `GET /items` (`listItems`)' "$M/src/rules/operations/stock.md" \
+  && grep -qF '"id":"stock.listItems.1"' "$M/rules-work/records/all.jsonl" && grep -qF '"id":"getStatus1.1"' "$M/rules-work/records/all.jsonl"; then
+  pass "write and check file rules under each operation of a shared route, a shared name, a slug and a folded operation"
+else
+  fail "write or check fails on merged definitions:"; cat "$TMP/quotes.txt" "$TMP/out.txt"
+fi
+cp -R "$M" "$TMP/m-written"
+
+sed -i.bak 's/(`getStatus1`)/(`getStatus2`)/' "$M/src/rules/operations/health.md" && rm "$M/src/rules/operations/health.md.bak"
+fails_saying "check rejects a heading whose name is neither operation on its route" 'is `getStatus` or `getStatus1`' node "$RULES" check
+
+rm -rf "$M" && cp -R "$TMP/m-written" "$M"
+record getThing spec/beta/beta.yaml 'A widget is visible only to its owner.' >> "$M/rules-work/records/all.jsonl"
+fails_saying "write refuses a name two areas share, and lists the names to use" '"things.getThing", "widgets.getThing"' node "$RULES" write
+
+rm -rf "$M" && cp -R "$TMP/m-written" "$M"
+record removeWidget spec/beta/beta.yaml 'Removes a widget.' >> "$M/rules-work/records/all.jsonl"
+fails_saying "write refuses an operation the merge removed, and says so" 'is not in the merged API' node "$RULES" write
+
+rm -rf "$M" && cp -R "$TMP/m-written" "$M"
+record getStatus spec/gamma/gamma.yaml 'The status of Gamma is never cached.' >> "$M/rules-work/records/all.jsonl"
+if (cd "$M" && node "$RULES" quotes 2>&1) | grep -qF 'but quotes only spec/gamma/gamma.yaml'; then
+  pass "quotes warns about a record that quotes only another definition than its operation's"
+else
+  fail "quotes does not warn about a record that quotes only another definition than its operation's"
+fi
+
+copy_merged && merged_ops
+touch "$M/src/spec/.DS_Store"
+if (cd "$M" && node "$RULES" ops > /dev/null 2>&1); then
+  pass "ops ignores a .DS_Store that appears in src/spec/"
+else
+  fail "ops takes a new .DS_Store for a change to src/spec/"
+fi
+echo "# edited" >> "$M/src/spec/beta/beta.yaml"
+fails_saying "ops asks for \`rules.mjs merged\` again after src/spec/ changes" 'changed since' node "$RULES" ops
+
+copy_merged && merged_ops
+head -c 60 "$TMP/merged-default.json" > "$M/rules-work/merged/transformations/spec_APIMATIC.json"
+fails_saying "ops asks for \`rules.mjs merged\` again when its answer is damaged" 'run `rules.mjs merged` again' node "$RULES" ops
+
+copy_merged
+echo '{"Name": "Not merged"}' > "$TMP/not-merged.json"
+fails_saying "merged --from refuses a file with no Endpoints" 'no Endpoints' node "$RULES" merged --from "$TMP/not-merged.json"
+fails_saying "merged --from needs a file" '--from takes a value' node "$RULES" merged --from
+
+copy_merged
+sed -i.bak 's/"gamma"\]/"delta"]/' "$M/src/spec/APIMATIC-META.json" && rm "$M/src/spec/APIMATIC-META.json.bak"
+fails_saying "merged names a folder the metadata file merges that is missing" '"delta"' node "$RULES" merged --from "$TMP/merged-default.json"
+
+copy_merged
+sed -i.bak 's/, "MergeOrderOfDirectories": \["alpha", "beta", "gamma"\]//' "$M/src/spec/APIMATIC-META.json" && rm "$M/src/spec/APIMATIC-META.json.bak"
+mkdir "$M/src/spec/gamma/v1" && mv "$M/src/spec/gamma/gamma.yaml" "$M/src/spec/gamma/v1/"
+if merged_ops && in_ops '9 operations in 5 areas (3 definitions merged' && (cd "$M" && node "$RULES" spec Health | grep -qF 'src/spec/gamma/v1/gamma.yaml:'); then
+  pass "merged takes every folder when the metadata names none, and a folder's definition from a folder inside it"
+else
+  fail "merged misses a folder, or a definition in a folder inside one:"; cat "$TMP/ops.txt"
+fi
+
+copy_merged
+cp "$MB/src/spec/beta/beta.yaml" "$M/src/spec/extra.yaml"
+if merged_ops && in_ops 'warning: src/spec/extra.yaml is left out'; then
+  pass "ops warns that a definition at the top of src/spec/ is left out of a merge"
+else
+  fail "ops does not warn about a definition at the top of src/spec/ that a merge leaves out"
+fi
+
+copy_merged
+sed -i.bak 's/"MergeApis": true/"MergeApis": false/' "$M/src/spec/APIMATIC-META.json" && rm "$M/src/spec/APIMATIC-META.json.bak"
+if (cd "$M" && node "$RULES" ops > "$TMP/out.txt" 2>&1) && head -1 "$TMP/out.txt" | grep -qF 'Alpha API: 6 operations'; then
+  pass "with no merge and nothing at the top of src/spec/, ops reads the first definition in its folders"
+else
+  fail "with no merge and nothing at the top of src/spec/, ops does not read the first definition in its folders:"; cat "$TMP/out.txt"
+fi
+
+copy_merged
+mv "$M/src/spec/APIMATIC-META.json" "$M/src/spec/old-APIMATIC-META.json"
+if (cd "$M" && node "$RULES" ops > "$TMP/out.txt" 2>&1) && head -1 "$TMP/out.txt" | grep -qF 'Alpha API'; then
+  pass "a metadata file whose name does not start with APIMATIC-META merges nothing, as on the platform"
+else
+  fail "a metadata file whose name does not start with APIMATIC-META is read"
+fi
+
+rm -rf "$TMP/top" && mkdir -p "$TMP/top/src/spec" && cp "$MB/src/spec/alpha/alpha.yaml" "$MB/src/spec/beta/beta.yaml" "$TMP/top/src/spec/"
+if (cd "$TMP/top" && node "$RULES" ops > "$TMP/out.txt" 2>&1) && head -1 "$TMP/out.txt" | grep -qF 'Alpha API: 6 operations' \
+  && grep -qF 'warning: src/spec/beta.yaml is left out' "$TMP/out.txt"; then
+  pass "ops reads the first definition at the top of src/spec/, by name, and warns that the others are left out"
+else
+  fail "ops does not read two definitions at the top of src/spec/ as SDK generation does:"; cat "$TMP/out.txt"
+fi
+
+# `merged` itself, with a stand-in for the APIMatic CLI first on PATH: it checks the zip it is sent, then answers.
+FB="$TMP/fakebin"
+mkdir -p "$FB"
+cat > "$FB/fake.cjs" <<'EOF'
+const fs = require('fs'), path = require('path');
+const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) ?? '').slice(k.length + 3);
+if (cfg.mode === 'fail') { console.log('Error: you are not logged in.'); process.exit(1); }
+const zip = fs.readFileSync(arg('file')).toString('latin1');
+const missing = cfg.expect.filter((n) => !zip.includes(n));
+if (!zip.startsWith('PK\x03\x04') || missing.length || zip.includes('.DS_Store')) { console.log(`bad zip: missing ${missing}`); process.exit(3); }
+fs.mkdirSync(path.join(arg('destination'), 'transformations'), { recursive: true });
+fs.copyFileSync(cfg.merged, path.join(arg('destination'), 'transformations', 'spec_APIMATIC.json'));
+console.log('Succeeded');
+EOF
+printf '#!/usr/bin/env bash\nexec node "$(dirname "$0")/fake.cjs" "$@"\n' > "$FB/apimatic" && chmod +x "$FB/apimatic"
+printf '@node "%%~dp0fake.cjs" %%*\r\n' > "$FB/apimatic.cmd"
+fake_cli() {
+  node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({mode: process.argv[2], merged: process.argv[3], expect: process.argv.slice(4)}))' \
+    "$FB/config.json" "$1" "$TMP/merged-default.json" APIMATIC-META.json alpha/alpha.yaml beta/beta.yaml gamma/gamma.yaml
+}
+
+copy_merged && fake_cli ok && touch "$M/src/spec/.DS_Store"
+if (cd "$M" && PATH="$FB:$PATH" node "$RULES" merged > "$TMP/out.txt" 2>&1) && (cd "$M" && node "$RULES" ops > /dev/null 2>&1); then
+  pass "merged sends the CLI a zip of src/spec/ and keeps its answer"
+else
+  fail "merged does not get the merged API from the CLI:"; cat "$TMP/out.txt"
+fi
+
+fake_cli fail
+if (cd "$M" && PATH="$FB:$PATH" node "$RULES" merged > "$TMP/out.txt" 2>&1); then
+  fail "merged succeeds when the CLI fails"
+elif grep -qF 'not logged in' "$TMP/out.txt" && (cd "$M" && node "$RULES" ops > /dev/null 2>&1); then
+  pass "merged reports what a failing CLI said, and keeps the merged API it had"
+else
+  fail "merged does not report a failing CLI, or loses the merged API it had:"; cat "$TMP/out.txt"
+fi
 
 # ─────────────────────────────────────────────
 for project in "$@"; do

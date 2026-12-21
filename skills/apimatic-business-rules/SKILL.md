@@ -22,8 +22,8 @@ A **business rule** is logic the API applies that the API definition's schema ca
 ## Prerequisites
 
 - Node.js 24 or later (for `scripts/rules.mjs`; it has no dependencies)
-- An APIMatic project: a directory that contains `src/`, with the API definition in `src/spec/` (OpenAPI 3 or Swagger 2, JSON or YAML) and the portal docs, if there are any, in `src/content/`.
-- The APIMatic CLI, logged in (`apimatic auth login`), for `apimatic api validate` in Step 1
+- An APIMatic project: a directory that contains `src/`, with the API definition in `src/spec/` (OpenAPI 3 or Swagger 2, JSON or YAML: one file, one split across files, or one per folder that an `APIMATIC-META.json` merges) and the portal docs, if there are any, in `src/content/`.
+- The APIMatic CLI, logged in (`apimatic auth login`), for Step 1: `apimatic api validate`, and `rules.mjs merged` when an `APIMATIC-META.json` merges APIs
 
 `<skill-dir>` below is the directory holding this `SKILL.md`. Run every command from the project root (the directory that *contains* `src/`), never from inside `src/`.
 
@@ -31,7 +31,7 @@ A **business rule** is logic the API applies that the API definition's schema ca
 
 ```
 src/
-  spec/                      read: the API definition
+  spec/                      read: the API definition, or the ones APIMATIC-META.json merges
   content/                   read: the docs
   rules/                     written by `rules.mjs write`, never by hand; all of it is published in the plugin
     rules.md                 the index
@@ -40,6 +40,7 @@ src/
     operations/<area>.md     one file per area (tag), one section per operation, headed with its route
     business-context/        docs pages no rule can carry, copied as they are, at their path under content/
 rules-work/                  your working files: outside src/, so they are never uploaded or published
+  merged/                    the merged API's operations and names, from `rules.mjs merged`
   groups.md                  the groups, and what each one reads
   records/<group>.jsonl      one record per rule, with the exact quote it comes from
   business-context.jsonl     the pages to copy into business-context/, and what each one covers
@@ -62,7 +63,7 @@ The records are the source of `src/rules/`; the next run builds on them. Keep `r
 - About to edit a file in `src/rules/` → change the records, then run `rules.mjs write`
 - About to give a record an id, or change or reuse one → `rules.mjs write` gives ids; they are permanent
 - About to stop a group after some of its operations → every operation and every page of the group, not a sample
-- About to invent an operation name, area or heading → take them from `rules.mjs ops`
+- About to invent an operation name, area or heading, or to file a rule under an operation `ops` lists as not in the merged API → take them from `rules.mjs ops`; an operation the import removes reaches no SDK and no plugin
 - About to finish while `rules.mjs quotes` or `rules.mjs check` reports an error → fix every error first
 
 ## Communication Guidelines
@@ -76,15 +77,15 @@ The records are the source of `src/rules/`; the next run builds on them. Keep `r
 ### Step 1: Look at the project
 
 1. Find the project root (the directory containing `src/`).
-2. Run `apimatic api validate` there. Three kinds of finding, at any level (Blocking, Error or Warning), get in the way of the rules: a reference it cannot resolve, a duplicate operationId (the rules of either operation are filed under both) and an operationId that does not follow the naming conventions (`rules.mjs` stops on one). If it reports any of them, ask the user one short question: for each kind found, one line with how many, an example and what it does to the rules, then whether to fix them in `src/spec/` or go on with the definition as it is. Show none of its other findings. With a yes, make the smallest fix, such as renaming the second of two duplicate operationIds, run it again, and file any record that names a renamed operationId under the operation it is about. With a no, leave `src/spec/` as it is and go on; only an operationId `rules.mjs` stops on cannot be left, so say in the question that the rules cannot be written without that fix. Write the answer into `rules-work/groups.md`, and on a re-run ask only about findings it does not record. If it cannot run, say why in one line and go on.
-3. Run `node <skill-dir>/scripts/rules.mjs ops`. It prints every operation of the API definition by area: the file its rules go in and the section heading. If it fails, tell the user what it said and stop.
+2. Run `apimatic api validate` there. Three kinds of finding, at any level (Blocking, Error or Warning), get in the way of the rules: a reference it cannot resolve, a duplicate operationId within one definition (the rules of either operation are filed under both) and an operationId that does not follow the naming conventions (`rules.mjs` stops on one). If it reports any of them, ask the user one short question: for each kind found, one line with how many, an example and what it does to the rules, then whether to fix them in `src/spec/` or go on with the definition as it is. Show none of its other findings. With a yes, make the smallest fix, such as renaming the second of two duplicate operationIds, run it again, and file any record that names a renamed operationId under the operation it is about. With a no, leave `src/spec/` as it is and go on; only an operationId `rules.mjs` stops on cannot be left, so say in the question that the rules cannot be written without that fix. Write the answer into `rules-work/groups.md`, and on a re-run ask only about findings it does not record. If it cannot run, say why in one line and go on.
+3. Run `node <skill-dir>/scripts/rules.mjs ops`. It prints every operation of the API definition by area: the file its rules go in, the section heading, and the name records file it under (the name after `name it`, else the operationId). When an `APIMATIC-META.json` in `src/spec/` merges APIs, it first asks you to run `node <skill-dir>/scripts/rules.mjs merged`, and again whenever `src/spec/` changes: APIMatic merges the definitions as SDK generation does, so the operations and their names are the ones the SDKs and the plugin have, while every rule still comes from the definitions' own files. When it warns that a definition at the top of `src/spec/` is left out, ask the user, with the question in item 2, whether to merge it first (each definition in a folder of its own, beside an `APIMATIC-META.json` whose `MergeConfiguration` has `MergeApis` true) or go on without it. If it fails, tell the user what it said and stop.
 4. List the docs: every `.md` and `.mdx` file under `src/content/`.
 5. If `rules-work/records/` exists, this is a re-run: go to *Running it again*.
 6. If `src/rules/` already holds files, someone wrote rules another way: `write` would replace them. Ask the user before going on.
 
 ### Step 2: Plan the groups
 
-Split the operations into groups by area, about 20 to 40 operations each: put small areas together; a large area can be a group on its own. Add one group named `general` for the rules no single operation owns: rules for every request (authentication, keys, base URLs and sites, rate and concurrency limits, request and response formats, dates and times, paging in general, duplicate prevention, errors in general) and jobs the API runs on its own (renewals, retries, expiries, webhook delivery, scheduled changes).
+Split the operations into groups by area, about 20 to 40 operations each: put small areas together; a large area can be a group on its own. Add one group named `general` for the rules no single operation owns: rules for every request (authentication, keys, base URLs and sites, rate and concurrency limits, request and response formats, dates and times, paging in general, duplicate prevention, errors in general) and jobs the API runs on its own (renewals, retries, expiries, webhook delivery, scheduled changes). With definitions merged by an `APIMATIC-META.json`, what the top of one definition states (its servers, security schemes and scopes, limits) holds only for that definition's operations, which `spec info` lists: `general` writes such a rule too, filed under each of them, and for every request only when every definition states it.
 
 Give every docs page to a group: a page about one area's operations (a tutorial, a guide to one resource) to that area's group; a page about the API as a whole to `general`. A page can go to more than one group. Write the plan to `rules-work/groups.md`: each group's name, its areas and its pages.
 
@@ -152,4 +153,4 @@ When the API definition or the docs change, or the user asks to update the rules
 
 - `references/extracting.md`: what a business rule is, how a group reads the API definition and the docs, and the second pass
 - `references/record-format.md`: the record, the rule line it becomes, the categories, ids, an example, and the business context list
-- `scripts/rules.mjs`: `ops`, `spec`, `quotes`, `write`, `merge`, `sample`, `review` and `check`
+- `scripts/rules.mjs`: `merged`, `ops`, `spec`, `quotes`, `write`, `merge`, `sample`, `review` and `check`

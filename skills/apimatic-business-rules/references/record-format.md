@@ -13,12 +13,12 @@ One JSON object per line in `rules-work/records/<group>.jsonl`, one record per r
 | Field | What it holds |
 |---|---|
 | `id` | Leave it out. `rules.mjs write` gives each new record the next free id and saves it into the record. Never change or reuse one |
-| `operations` | Where the rule is filed. The `operationId`s of the operations whose requests it governs, as `rules.mjs ops` names them; `["every-request"]` for a rule on every request; `"background:<job>"` for a job the API runs on its own (`renewal`, `dunning`, `webhook-delivery`, `nightly-export`: lower case with dashes), alone or with the operations that start or change the job. The first entry sets the id |
+| `operations` | Where the rule is filed. The names of the operations whose requests it governs, as `rules.mjs ops` gives them: the name after `name it`, else the `operationId`; `["every-request"]` for a rule on every request; `"background:<job>"` for a job the API runs on its own (`renewal`, `dunning`, `webhook-delivery`, `nightly-export`: lower case with dashes), alone or with the operations that start or change the job. The first entry sets the id |
 | `on` | What the API checks; see below |
 | `does` | What happens that the definition does not show; see below |
-| `loudness` | `loud` when the API refuses the request (an error) if the rule is broken; `silent` when it gives a wrong or surprising result with no error |
+| `loudness` | `loud` when the sources say the API refuses the request (an error) if the rule is broken; `silent` otherwise: a wrong or surprising result with no error, or an outcome they do not state |
 | `condition` | When the rule applies: one sentence, one line |
-| `provider_outcome` | `{"status": <HTTP status or null>, "error": <the documented error code or message, exactly, or null>, "effect": <the silent effect, one line, or null>}`. Only what the source states: `null` where it says nothing. All three `null` reads "outcome not stated" |
+| `provider_outcome` | `{"status": <HTTP status or null>, "error": <the documented error code or message, exactly, or null>, "effect": <the silent effect, one line, or null>}`. Only what the source states: `null` where it says nothing. All three `null` reads "outcome not stated", or "refused, status not stated" on a `loud` rule |
 | `app_must` | What an app calling the API must do: one imperative sentence |
 | `sources` | One or more `{"kind", "path", "line", "quote"}`; see below |
 | `conflict` | `null`, or one line when two sources disagree: which ones, and which the record follows |
@@ -94,7 +94,7 @@ Quotes stay in the records: the published lines carry each source's file, not it
 
 | The record's first `operations` entry | Id |
 |---|---|
-| An operation | `<operationId>.<n>` (`rules.mjs ops` names an operation that has no `operationId`) |
+| An operation | `<name>.<n>`, with the name `rules.mjs ops` gives it: the name after `name it`, else the `operationId` |
 | `every-request` | `every-request.<n>` |
 | `background:<job>` | `background.<n>` |
 
