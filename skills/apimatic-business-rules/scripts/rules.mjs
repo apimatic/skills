@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Business rules for an APIMatic project, taken from its own API definition (src/spec/) and docs (src/content/).
 //
+//   node rules.mjs merged [--from <file>]         when src/spec/APIMATIC-META.json merges APIs: ask APIMatic (the CLI)
+//                                                  for the merged API's operations, into rules-work/merged/; --from
+//                                                  takes a merged API already made by `apimatic api transform --format=apimatic`
 //   node rules.mjs ops    [--json]                 every operation: the area file its rules go in, its heading
 //   node rules.mjs spec   <area|operationId|info>...   what the API definition says, to read and quote from
 //   node rules.mjs quotes                          check that every record's quote is in its source file
@@ -16,8 +19,11 @@
 // them. The docs pages whose knowledge no rule can carry (business context) are listed in
 // <project root>/rules-work/business-context.jsonl. No dependencies: Node.js only.
 
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'options', 'head', 'trace'];
 const LOUDNESS = ['loud', 'silent'];
@@ -35,7 +41,7 @@ const CONTEXT = 'business-context';
 const LAYOUT = ['rules.md', 'every-request.md', 'background.md', 'operations', CONTEXT];
 const LAYOUT_DIRS = ['operations', CONTEXT];
 const IGNORED = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
-const USAGE = 'usage: node rules.mjs ops|spec|quotes|write|merge|sample|review|check [--input <project root>]';
+const USAGE = 'usage: node rules.mjs merged|ops|spec|quotes|write|merge|sample|review|check [--input <project root>]';
 
 class Fail extends Error {}
 
@@ -43,14 +49,19 @@ class Fail extends Error {}
 
 function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  const opts = { cmd, input: process.cwd(), json: false, percent: 10, seed: null, targets: [] };
+  const opts = { cmd, input: process.cwd(), json: false, percent: 10, seed: null, from: null, targets: [] };
+  const value = (i) => {
+    if (rest[i] === undefined || rest[i].startsWith('--')) throw new Fail(`${rest[i - 1]} takes a value`);
+    return rest[i];
+  };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
-    if (a === '--input') opts.input = rest[++i];
+    if (a === '--input') opts.input = value(++i);
     else if (a.startsWith('--input=')) opts.input = a.slice(8);
     else if (a === '--json') opts.json = true;
-    else if (a === '--percent') opts.percent = Number(rest[++i]);
-    else if (a === '--seed') opts.seed = Number(rest[++i]);
+    else if (a === '--percent') opts.percent = Number(value(++i));
+    else if (a === '--seed') opts.seed = Number(value(++i));
+    else if (a === '--from') opts.from = value(++i);
     else if (a.startsWith('--')) throw new Fail(`unknown option: ${a}`);
     else opts.targets.push(a);
   }
@@ -84,24 +95,97 @@ const clip = (s, n = 90) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 // ---------- the API definition ----------
 
-function findSpec(src) {
+// The API definitions SDK generation reads from src/spec/, found the way the platform's import finds them. With an
+// APIMATIC-META.json that merges APIs: the main file of each folder it merges. Otherwise: the first definition with
+// paths at the top of src/spec/, by name (any other is left out of the SDKs), else the first one in its folders.
+const SPEC_FILE = /\.(ya?ml|json)$/i;
+const META_FILE = /^apimatic-meta/i; // the platform reads a metadata file whose name starts so
+const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase(), 'en');
+const anyCase = (o, k) => (o && typeof o === 'object' ? Object.entries(o).find(([x]) => x.toLowerCase() === k.toLowerCase())?.[1] : undefined);
+
+function asDefinition(file) {
+  const text = readText(file);
+  let doc = null;
+  if (/\.json$/i.test(file)) try { doc = JSON.parse(text); } catch { return null; }
+  const isOas = doc ? Boolean(doc.openapi || doc.swagger) : /^(openapi|swagger)\s*:/m.test(text);
+  return isOas ? { file, hasPaths: /^paths\s*:|"paths"\s*:/m.test(text) } : null;
+}
+
+const definitionsAtTop = (dir) => fs.readdirSync(dir)
+  .filter((n) => SPEC_FILE.test(n) && !META_FILE.test(n) && isFile(path.join(dir, n))).sort(byName)
+  .map((n) => asDefinition(path.join(dir, n))).filter(Boolean);
+
+// A folder's main file: its first definition by name, else the first one found in its folders.
+function mainFileIn(dir) {
+  const [first] = definitionsAtTop(dir);
+  if (first) return first;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => byName(a.name, b.name))) {
+    const d = e.isDirectory() ? mainFileIn(path.join(dir, e.name)) : null;
+    if (d) return d;
+  }
+  return null;
+}
+
+// The metadata file's merge settings, when it merges APIs. Its keys are read in any case, as the platform reads them.
+function mergeSettings(dir) {
+  const name = fs.readdirSync(dir).filter((n) => META_FILE.test(n) && /\.json$/i.test(n) && isFile(path.join(dir, n))).sort(byName)[0];
+  if (!name) return null;
+  let meta;
+  try { meta = JSON.parse(readText(path.join(dir, name))); } catch { throw new Fail(`src/spec/${name} is not valid JSON`); }
+  const mc = anyCase(meta, 'MergeConfiguration');
+  const merges = anyCase(mc, 'MergeApis');
+  if (!(merges === true || String(merges).toLowerCase() === 'true')) return null;
+  const order = anyCase(mc, 'MergeOrderOfDirectories');
+  const removed = anyCase(meta, 'RemoveEndpointsWithTags');
+  return {
+    file: `spec/${name}`,
+    name: anyCase(mc, 'MergedApiName') ?? null,
+    order: Array.isArray(order) && order.length ? order : null,
+    removedTags: Array.isArray(removed) ? removed.map(String) : [],
+  };
+}
+
+function findDefinitions(src) {
   const dir = path.join(src, 'spec');
   if (!isDir(dir)) throw new Fail('no src/spec/ folder: the rules are filed by the operations of the API definition there');
-  const candidates = [];
-  for (const name of fs.readdirSync(dir)) {
-    if (!/\.(ya?ml|json)$/i.test(name)) continue;
-    const text = readText(path.join(dir, name));
-    let doc = null;
-    if (/\.json$/i.test(name)) try { doc = JSON.parse(text); } catch { /* not JSON, so not a definition */ }
-    const isOas = doc ? Boolean(doc.openapi || doc.swagger) : /^(openapi|swagger)\s*:/m.test(text);
-    if (isOas) candidates.push({ file: path.join(dir, name), hasPaths: /^paths\s*:|"paths"\s*:/m.test(text) });
+  const merge = mergeSettings(dir);
+  if (merge) {
+    const folders = merge.order ?? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(byName);
+    if (!folders.length) throw new Fail(`src/${merge.file} merges APIs, but src/spec/ has no folder to merge`);
+    const defs = folders.map((f) => {
+      const d = path.resolve(dir, String(f));
+      if (!isDir(d) || rel(dir, d).startsWith('..')) throw new Fail(`src/${merge.file} merges the folder "${f}", which is not in src/spec/`);
+      const main = mainFileIn(d);
+      if (!main) throw new Fail(`src/spec/${rel(dir, d)}/ holds no OpenAPI 3 or Swagger 2 file`);
+      return { file: main.file, folder: rel(dir, d) };
+    });
+    const leftOut = definitionsAtTop(dir).map((c) => ({ file: c.file, why: `src/${merge.file} merges only the folders beside it` }));
+    return { merge, defs, leftOut };
   }
-  const main = candidates.filter((c) => c.hasPaths);
-  if (main.length === 0) {
+  const top = definitionsAtTop(dir);
+  const main = top.filter((c) => c.hasPaths);
+  if (main.length) {
+    const why = `SDK generation builds from src/spec/${path.basename(main[0].file)} only, the first API definition by name`;
+    return { merge: null, defs: [{ file: main[0].file, folder: null }], leftOut: main.slice(1).map((c) => ({ file: c.file, why })) };
+  }
+  const deeper = top.length ? null : mainFileIn(dir);
+  if (!deeper?.hasPaths) {
     throw new Fail('found no OpenAPI 3 or Swagger 2 file with paths in src/spec/ (another format: convert a copy to OpenAPI first, for example with `apimatic api transform`)');
   }
-  if (main.length > 1) throw new Fail(`more than one API definition in src/spec/: ${main.map((c) => path.basename(c.file)).join(', ')}`);
-  return main[0].file;
+  return { merge: null, defs: [{ file: deeper.file, folder: null }], leftOut: [] };
+}
+
+// YAML lines, with each explicit key ("? /a/long/path" then ": post:") written as an ordinary one. Line numbers keep.
+function yamlLines(text) {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const k = lines[i].match(/^(\s*)\?\s+(\S.*?)\s*$/);
+    const v = k && lines[i + 1].match(/^(\s*):(?:\s+(.*))?$/);
+    if (!v || v[1].length !== k[1].length) continue;
+    lines[i] = `${k[1]}${k[2]}:`;
+    lines[i + 1] = v[2] ? `${k[1]}  ${v[2]}` : '';
+  }
+  return lines;
 }
 
 const jsonCache = new Map();
@@ -190,7 +274,7 @@ function refPathItem(file, ref, p, seen) {
     const { node } = deref(file, ref);
     return node ? jsonPathItem(node, p, target, seen) : [];
   }
-  const lines = readText(target).split(/\r?\n/);
+  const lines = yamlLines(readText(target));
   const ops = [];
   yamlPathItem(['__root__:', ...lines.map((l) => '  ' + l)], 0, 0, target, p, ops, seen, 0);
   return ops;
@@ -204,17 +288,16 @@ function jsonPathItem(item, p, file, seen) {
   }));
 }
 
-function loadSpec(src) {
-  const file = findSpec(src);
+function loadDefinition(file, src) {
   let title = 'API';
-  let ops = [];
+  const ops = [];
   const seen = new Set();
   if (/\.json$/i.test(file)) {
     const doc = jsonDoc(file);
     title = doc.info?.title ?? title;
     for (const [p, item] of Object.entries(doc.paths ?? {})) ops.push(...jsonPathItem(item, p, file, seen));
   } else {
-    const lines = readText(file).split(/\r?\n/);
+    const lines = yamlLines(readText(file));
     const info = lines.findIndex((l) => /^info\s*:/.test(l));
     if (info >= 0) {
       const t = children(lines, info, 0).items.find((c) => c.key === 'title');
@@ -226,21 +309,186 @@ function loadSpec(src) {
       yamlPathItem(lines, item.line, item.indent, file, item.key, ops, seen, 1);
     }
   }
-  ops = ops.map((o) => {
-    const tag = o.tags[0] ?? 'untagged';
-    const area = slug(tag);
-    const key = o.operationId ?? `${o.method.toLowerCase()}-${slug(o.path)}`;
-    return { ...o, tag, area, key, file: `operations/${area}.md`, heading: `\`${o.method} ${o.path}\`` + (o.operationId ? ` (\`${o.operationId}\`)` : '') };
-  });
   if (ops.length === 0) throw new Fail(`${rel(src, file)}: found no operations under paths`);
-  const odd = ops.filter((o) => o.operationId !== null && !/^[A-Za-z0-9_.-]+$/.test(o.operationId));
-  if (odd.length) throw new Fail(`${rel(src, file)}: rule ids are made from operationIds, which may hold only letters, digits, _, . and -; rename ${odd.map((o) => `\`${o.operationId}\` (${o.method} ${o.path})`).join(', ')} in the API definition first (\`apimatic api validate\` warns about them too)`);
+  return { title, ops };
+}
+
+// Each operation gets `name` (what SDK generation calls it), `tag` (its group: the area file), `key` (how records
+// name it) and its heading. Without a merge, the name is the operationId. With one, the merged API decides which
+// operations there are and what they are called (see `matchMerged`); a name two groups share is keyed `<area>.<name>`.
+function loadSpec(prj) {
+  const { src } = prj;
+  const found = findDefinitions(src);
+  const defs = found.defs.map((d) => ({ ...d, ...loadDefinition(d.file, src) }));
+  let ops = defs.flatMap((d) => d.ops.map((o) => ({ ...o, folder: d.folder })));
+  let dropped = [];
+  let orphans = [];
+  let ambiguous = [];
+  let mergedName = null;
+  const count = (f) => ops.reduce((m, o) => (f(o) ? m.set(f(o), (m.get(f(o)) ?? 0) + 1) : m), new Map());
+  if (found.merge) {
+    const doc = readMerged(prj, found.merge);
+    mergedName = typeof doc.Name === 'string' && doc.Name.trim() ? doc.Name : null;
+    ({ ops, dropped, orphans, ambiguous } = matchMerged(ops, doc.Endpoints, found.merge.removedTags));
+  } else {
+    ops = ops.map((o) => ({ ...o, name: o.operationId, group: o.tags[0] ?? 'untagged' }));
+  }
+  const idSafe = (n) => /^[A-Za-z0-9_.-]+$/.test(n);
+  const ownKey = (o) => (o.name === null ? `${o.method.toLowerCase()}-${slug(o.path)}` : found.merge && !idSafe(o.name) ? slug(o.name) : o.name);
+  const areasOf = new Map();
+  for (const o of ops) areasOf.set(ownKey(o), new Set([...(areasOf.get(ownKey(o)) ?? []), slug(o.group)]));
+  ops = ops.map((o) => {
+    const tag = o.group;
+    const area = slug(tag);
+    const own = ownKey(o);
+    const key = found.merge && areasOf.get(own).size > 1 ? `${area}.${own}` : own;
+    return { ...o, tag, area, key, folders: [o.folder], file: `operations/${area}.md`, heading: `\`${o.method} ${o.path}\`` + (o.name ? ` (\`${o.name}\`)` : '') };
+  });
+  if (found.merge) {
+    const twice = [...count((o) => o.key)].filter(([, n]) => n > 1).map(([k]) => `\`${k}\``);
+    if (twice.length) throw new Fail(`the merged API names more than one operation ${twice.join(', ')} in one area; run \`rules.mjs merged\` again, and if it stays, rename one in src/spec/`);
+  }
+  const odd = ops.filter((o) => !found.merge && o.name !== null && !idSafe(o.name));
+  if (odd.length) throw new Fail(`rule ids are made from operationIds, which may hold only letters, digits, _, . and -; rename ${odd.map((o) => `\`${o.name}\` (${o.method} ${o.path}, src/${rel(src, o.loc?.file ?? o.defFile)})`).join(', ')} in the API definition first (\`apimatic api validate\` warns about them too)`);
   const byRef = new Map();
+  const names = count((o) => o.name), ids = count((o) => o.operationId);
   for (const o of ops) {
     byRef.set(o.key, o);
-    if (o.operationId) byRef.set(o.operationId, o);
+    if (o.name && names.get(o.name) === 1 && !byRef.has(o.name)) byRef.set(o.name, o);
+    if (o.operationId && ids.get(o.operationId) === 1 && !byRef.has(o.operationId)) byRef.set(o.operationId, o);
   }
-  return { file, title, ops, byRef };
+  // An operation the merge folded into an identical one (same route, operationId and tag) takes its rules there.
+  const removedTags = new Set((found.merge?.removedTags ?? []).map((t) => t.toLowerCase()));
+  for (const o of dropped) {
+    if (o.tags.some((t) => removedTags.has(String(t).toLowerCase()))) { o.into = null; continue; }
+    o.into = ops.find((k) => k.method === o.method && k.path === o.path && k.operationId === o.operationId && k.tags[0] === o.tags[0]) ?? null;
+    o.into?.folders.push(o.folder);
+  }
+  const title = found.merge?.name ?? mergedName ?? defs[0].title;
+  return { file: defs[0].file, files: defs.map((d) => d.file), folderOf: new Map(defs.map((d) => [d.file, d.folder])), merge: found.merge, title, ops, byRef, dropped, orphans, ambiguous, leftOut: found.leftOut };
+}
+
+// ---------- the merged API: which operations SDK generation sees, and their names ----------
+
+const MERGED = 'merged';
+
+// Every file under src/spec/, as one hash: the merged API is stale once it changes.
+function specFingerprint(src) {
+  const h = crypto.createHash('sha256');
+  const dir = path.join(src, 'spec');
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) walk(f);
+      else if (e.isFile() && !IGNORED.has(e.name)) h.update(rel(dir, f)).update('\0').update(fs.readFileSync(f)).update('\0');
+    }
+  })(dir);
+  return h.digest('hex');
+}
+
+function readMerged(prj, merge) {
+  const dir = path.join(prj.work, MERGED);
+  const out = isDir(path.join(dir, 'transformations')) && fs.readdirSync(path.join(dir, 'transformations')).find((n) => /_APIMATIC\.json$/i.test(n));
+  const fp = path.join(dir, 'fingerprint.txt');
+  if (!out || !isFile(fp)) {
+    throw new Fail(`src/${merge.file} merges APIs: run \`node <skill-dir>/scripts/rules.mjs merged\` first. It asks APIMatic for the merged API's operations (the APIMatic CLI, logged in)`);
+  }
+  if (readText(fp).trim() !== specFingerprint(prj.src)) throw new Fail('src/spec/ changed since `rules.mjs merged` ran: run it again');
+  let doc;
+  try { doc = JSON.parse(readText(path.join(dir, 'transformations', out))); } catch { doc = null; }
+  if (!Array.isArray(doc?.Endpoints)) throw new Fail(`${WORK}/${MERGED}/transformations/${out} holds no Endpoints: run \`rules.mjs merged\` again`);
+  return doc;
+}
+
+// Pair each merged endpoint with the operation it came from. On each method and route as written: first the pairs
+// whose name and group match one way only; then, when as many operations as endpoints are left, the rest in order
+// (the merge keeps each folder's endpoints in folder order, whichever one a name clash renames); otherwise the first
+// operation with the endpoint's name and group takes it, and the others are folded into it. An operation that carries
+// a tag the metadata removes is never paired, and an operation no endpoint takes is not in the SDKs. Only endpoints
+// left over are paired by a route that ends with the operation's path (a base path the import added), one way only.
+function matchMerged(ops, endpoints, removedTags = []) {
+  const trim = (p) => String(p).replace(/\/+$/, '') || '/';
+  const tagOf = (o) => o.tags[0] ?? 'untagged';
+  const eps = endpoints.map((e) => ({ name: e.Name ?? null, group: e.Group || 'untagged', method: String(e.HTTPMethod ?? e.HttpMethod ?? '').toUpperCase(), route: trim(e.Route ?? ''), op: null }));
+  const paired = new Set();
+  const pair = (e, o) => { e.op = o; paired.add(o); };
+  const removed = new Set(removedTags.map((t) => t.toLowerCase()));
+  const kept = (o) => !o.tags.some((t) => removed.has(String(t).toLowerCase()));
+  const ambiguous = [];
+
+  const routes = new Map();
+  const at = (k) => routes.get(k) ?? routes.set(k, { ops: [], eps: [] }).get(k);
+  for (const o of ops) at(`${o.method} ${trim(o.path)}`).ops.push(o);
+  for (const e of eps) at(`${e.method} ${e.route}`).eps.push(e);
+  for (const g of routes.values()) {
+    const freeOps = () => g.ops.filter((o) => !paired.has(o) && kept(o));
+    const freeEps = () => g.eps.filter((e) => !e.op);
+    for (const o of freeOps()) {
+      const c = freeEps().filter((e) => e.name === o.operationId && e.group === tagOf(o));
+      const rivals = freeOps().filter((x) => x.operationId === o.operationId && tagOf(x) === tagOf(o));
+      if (c.length === 1 && rivals.length === 1) pair(c[0], o);
+    }
+    if (freeOps().length === freeEps().length) {
+      const os = freeOps();
+      freeEps().forEach((e, i) => pair(e, os[i]));
+      continue;
+    }
+    for (const e of freeEps()) {
+      const same = freeOps().filter((o) => o.operationId === e.name && tagOf(o) === e.group);
+      if (same.length) pair(e, same[0]);
+    }
+    if (freeEps().length && freeOps().length) ambiguous.push(...freeOps().map((o) => `${o.method} ${o.path}${o.operationId ? ` (${o.operationId})` : ''}`));
+  }
+
+  // Leftovers: a route the import changed by adding a prefix the definition keeps in its servers or base path.
+  for (const e of eps.filter((x) => !x.op)) {
+    const c = ops.filter((o) => !paired.has(o) && kept(o) && o.method === e.method && e.route.endsWith(trim(o.path)) && (o.operationId === null || o.operationId === e.name));
+    const rivals = c.length === 1 ? eps.filter((x) => !x.op && x.method === e.method && x.route.endsWith(trim(c[0].path))) : [];
+    if (c.length === 1 && rivals.length === 1) pair(e, c[0]);
+  }
+  const byOp = new Map(eps.filter((e) => e.op).map((e) => [e.op, e]));
+  return {
+    ops: ops.filter((o) => byOp.has(o)).map((o) => ({ ...o, name: byOp.get(o).name, group: byOp.get(o).group })),
+    dropped: ops.filter((o) => !byOp.has(o)).map((o) => ({ ...o })),
+    orphans: eps.filter((e) => !e.op),
+    ambiguous,
+  };
+}
+
+// A zip of src/spec/, as the platform's import reads a folder: no compression is needed, but it keeps uploads small.
+function zipFolder(dir, out) {
+  const files = [];
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) walk(f);
+      else if (e.isFile() && !IGNORED.has(e.name)) files.push(f);
+    }
+  })(dir);
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = Buffer.from(rel(dir, f), 'utf8');
+    const data = fs.readFileSync(f);
+    const packed = zlib.deflateRawSync(data);
+    const crc = zlib.crc32(data);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(0x0800, 6); head.writeUInt16LE(8, 8);
+    head.writeUInt32LE(crc, 14); head.writeUInt32LE(packed.length, 18); head.writeUInt32LE(data.length, 22); head.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(8, 10); central.writeUInt32LE(crc, 16); central.writeUInt32LE(packed.length, 20); central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28); central.writeUInt32LE(offset, 42);
+    locals.push(head, name, packed);
+    centrals.push(central, name);
+    offset += head.length + name.length + packed.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  fs.writeFileSync(out, Buffer.concat([...locals, cd, end]));
 }
 
 // ---------- reading the definition: `spec` ----------
@@ -249,10 +497,15 @@ const clean = (s) => String(s).replace(/\r\n?/g, '\n').trim();
 
 // `head` then `body`, the body's later lines indented under it. With no body, `head` without its trailing ": ".
 function block(indent, head, body) {
-  if (body === undefined || body === null || String(body).trim() === '') return head ? [indent + head.replace(/:\s*$/, '')] : [];
+  if (body === undefined || body === null || String(body).trim() === '') {
+    return head && !/^(summary|description|title): $/.test(head) ? [indent + head.replace(/:\s*$/, '')] : [];
+  }
   const lines = clean(body).split('\n');
   return [indent + head + lines[0], ...lines.slice(1).map((l) => `${indent}    ${l}`.trimEnd())];
 }
+
+// How records name an operation, when that is not its operationId.
+const nameIt = (o) => (o.key === o.operationId ? '' : `   [name it ${o.key}]`);
 
 class Printer {
   constructor(prj) {
@@ -298,6 +551,10 @@ class Printer {
     if (s.nullable) bits.push('nullable');
     if (s.default !== undefined) bits.push(`default ${JSON.stringify(s.default)}`);
     if (Array.isArray(s.enum)) bits.push(`values ${s.enum.map(String).join(' | ')}`);
+    // The limits the schema itself states, so no one records them as rules.
+    for (const k of ['pattern', 'minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minItems', 'maxItems', 'uniqueItems']) {
+      if (s[k] !== undefined && s[k] !== false) bits.push(s[k] === true ? k : `${k} ${s[k]}`);
+    }
     return bits;
   }
 
@@ -332,7 +589,7 @@ class Printer {
   operation(o) {
     const op = o.raw;
     const file = o.defFile;
-    const L = [`## ${o.heading}   (${this.cite(file)})`];
+    const L = [`## ${o.heading}${nameIt(o)}   (${this.cite(file)})`];
     L.push(...block('', 'summary: ', op.summary));
     L.push(...block('', 'description: ', op.description));
     const params = new Map();
@@ -382,6 +639,11 @@ class Printer {
       L.push(...block('', `security ${name} (${[s.type, s.scheme, s.in, s.name].filter(Boolean).join(', ')}): `, s.description));
     }
     for (const t of doc.tags ?? []) L.push(...block('', `tag ${t.name}: `, t.description));
+    for (const [name, item] of Object.entries(doc.webhooks ?? {})) {
+      for (const m of METHODS.filter((x) => item?.[x])) {
+        L.push(...block('', `webhook ${name} (${m.toUpperCase()}): `, [item[m].summary, item[m].description].filter(Boolean).join('\n')));
+      }
+    }
     return L;
   }
 }
@@ -392,7 +654,7 @@ function pickOps(spec, targets) {
     if (t === 'info') continue;
     const area = t.replace(/^operations\//, '').replace(/\.md$/, '');
     let found = spec.ops.filter((o) => o.area === area || o.tag === t);
-    if (!found.length) found = spec.ops.filter((o) => o.operationId === t || o.key === t);
+    if (!found.length) found = spec.ops.filter((o) => o.operationId === t || o.key === t || o.name === t);
     if (!found.length) throw new Fail(`"${t}" is neither an area, an operationId nor "info" (see rules.mjs ops)`);
     for (const o of found) if (!picked.includes(o)) picked.push(o);
   }
@@ -465,9 +727,15 @@ function checkRecord(r, spec, prj) {
   } else {
     for (const u of r.operations) {
       if (isEvery(u) || isJob(u) || spec.byRef.has(u)) continue;
+      const many = spec.ops.filter((o) => o.name === u || o.operationId === u);
+      const gone = spec.dropped.find((o) => o.operationId === u && !o.into);
       p.push(typeof u === 'string' && u.startsWith('background:')
         ? `"operations": "${u}" is not background:<job>, the job in lower case with dashes`
-        : `"operations": ${JSON.stringify(u)} is not an operationId of the API definition (see rules.mjs ops)`);
+        : many.length > 1
+          ? `"operations": "${u}" names ${many.length} operations; use the name \`rules.mjs ops\` gives the one you mean: ${many.map((o) => `"${o.key}"`).join(', ')}`
+          : gone
+            ? `"operations": "${u}" (${gone.method} ${gone.path}) is not in the merged API, so no SDK or plugin has it (see rules.mjs ops)`
+            : `"operations": ${JSON.stringify(u)} is not an operationId of the API definition (see rules.mjs ops)`);
     }
     if (r.operations.some(isEvery) && r.operations.length > 1) p.push('"operations": a rule for every request is filed nowhere else');
     if (new Set(r.operations).size !== r.operations.length) p.push('"operations" names one place twice');
@@ -592,7 +860,7 @@ function sourceText(prj, p, cache) {
       t = strings.join('\n\u0000\n');
     } else {
       t = readText(file);
-      if (/\.ya?ml$/i.test(file)) t = t.replace(/''/g, "'").replace(/\\"/g, '"').replace(/\\n/g, ' ');
+      if (/\.ya?ml$/i.test(file)) t = t.replace(/''/g, "'").replace(/\\"/g, '"').replace(/\\\r?\n[ \t]*/g, '').replace(/\\ /g, ' ').replace(/\\[nrt]/g, ' ');
     }
     cache.set(p, norm(t));
   }
@@ -622,6 +890,15 @@ function quoteProblems(set, spec, prj) {
     x.r.sources.forEach((s, i) => {
       if (!quoteFound(prj, s, cache)) errors.push(`${label(x)}: sources[${i}].quote is not in src/${s.path}: "${clip(s.quote)}"`);
     });
+  }
+  // With merged definitions, a rule quoting only another definition than its operation's may name the wrong one.
+  if (spec.merge) {
+    for (const x of ok) {
+      const folders = [...new Set(x.r.operations.filter((u) => spec.byRef.has(u)).flatMap((u) => spec.byRef.get(u).folders))];
+      const quoted = [...new Set(x.r.sources.filter((s) => s.kind === 'spec').map((s) => s.path))];
+      if (!folders.length || !quoted.length || quoted.some((q) => folders.some((f) => q.startsWith(`spec/${f}/`)))) continue;
+      warnings.push(`${label(x)}: filed under an operation of ${folders.map((f) => `spec/${f}/`).join(' and ')}, but quotes only ${quoted.join(', ')}: check that it names the operation it is about (see rules.mjs ops)`);
+    }
   }
   const cited = new Set(ok.flatMap((x) => x.r.sources.map((s) => s.path)));
   const copied = new Set(loadContext(prj).pages.map((c) => c.page));
@@ -657,7 +934,8 @@ const outcomeText = (r) => {
   if (po.status) parts.push(String(po.status));
   if (po.error) parts.push(`"${po.error.trim()}"`);
   if (po.effect) parts.push(po.effect.trim());
-  return parts.length ? parts.join(' ') : 'outcome not stated';
+  if (parts.length) return parts.join(' ');
+  return r.loudness === 'loud' ? 'refused, status not stated' : 'outcome not stated';
 };
 
 function bigrams(s) {
@@ -865,6 +1143,16 @@ function writeContext(prj, ctx) {
 
 // Each copy must be the page byte for byte, and nothing else may be in the folder. A relative link to a page that
 // is not copied cannot be followed in the plugin: a warning, since the page may not need it.
+// The docs page a link in a page leads to, as a path under src/: a relative link, or a site path ("/guides/x") that
+// the portal serves from content/. A link without an extension counts only when such a page exists.
+function linkedPage(prj, page, target) {
+  let t = target;
+  try { t = decodeURI(target); } catch { /* keep it as written */ }
+  const p = path.posix.normalize(t.startsWith('/') ? path.posix.join('content', t) : path.posix.join(path.posix.dirname(page), t)).replace(/\/+$/, '');
+  if (/\.mdx?$/i.test(p)) return p;
+  return [`${p}.md`, `${p}.mdx`, `${p}/index.md`, `${p}/index.mdx`].find((x) => !x.startsWith('..') && isFile(path.join(prj.src, x))) ?? null;
+}
+
 function contextProblems(prj, ctx) {
   const errors = [];
   const warnings = [];
@@ -881,13 +1169,16 @@ function contextProblems(prj, ctx) {
     if (!isFile(to)) { errors.push(`src/rules/${c.copy}: missing; run \`rules.mjs write\``); continue; }
     if (!fs.readFileSync(to).equals(fs.readFileSync(from))) errors.push(`src/rules/${c.copy}: not a copy of src/${c.page}; run \`rules.mjs write\` (never edit src/rules/ by hand)`);
     const links = new Set();
-    for (const m of readText(from).matchAll(/\]\(\s*<?([^()\s<>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
-      const target = m[1].replace(/[#?].*$/, '');
-      if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/')) continue;
-      let t = target;
-      try { t = decodeURI(target); } catch { /* keep it as written */ }
-      const p = path.posix.normalize(path.posix.join(path.posix.dirname(c.page), t));
-      if (!/\.mdx?$/i.test(p) || copied.has(p) || links.has(p)) continue;
+    const text = readText(from);
+    const targets = [
+      ...[...text.matchAll(/\]\(\s*<?([^()\s<>]+)>?(?:\s+"[^"]*")?\s*\)/g)].map((m) => m[1]),
+      ...[...text.matchAll(/\bhref=\{?\s*["']([^"']+)["']/g)].map((m) => m[1]),
+    ];
+    for (const raw of targets) {
+      const target = raw.replace(/[#?].*$/, '');
+      if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//')) continue;
+      const p = linkedPage(prj, c.page, target);
+      if (!p || copied.has(p) || links.has(p)) continue;
       links.add(p);
       warnings.push(`src/rules/${c.copy} links to ${target}, which is not in ${CONTEXT}/, so the plugin cannot follow the link: fine if the page does not need it; otherwise add src/${p} to ${CONTEXT_LIST}`);
     }
@@ -912,7 +1203,8 @@ function readRuleFiles(prj, spec, files) {
   const rules = []; // {id, loudness, condition, file, section, sources, also}
   const sections = []; // operation sections: {file, heading, op, count}
   const err = (f, i, msg) => errors.push(`src/rules/${f}${i === null ? '' : `:${i + 1}`}: ${msg}`);
-  const byKey = new Map(spec.ops.map((o) => [`${o.method} ${o.path}`, o]));
+  // Two merged definitions can share a route; the name in the heading tells their sections apart.
+  const atRoute = (method, p) => spec.ops.filter((o) => o.method === method && o.path === p);
   if (!files.has('every-request.md')) err('every-request.md', null, 'missing (codegen needs it, even when it holds no rules)');
   const names = ['every-request.md', 'background.md', ...[...files.keys()].filter((n) => n.startsWith('operations/')).sort(natural)];
 
@@ -936,12 +1228,15 @@ function readRuleFiles(prj, spec, files) {
         if (kind === 'background') { section = { heading: line.slice(3).trim() }; return; }
         const m = line.match(OP_HEADING);
         if (!m) { err(name, i, 'an operation heading is "## `METHOD /path` (`operationId`)", as `rules.mjs ops` prints it'); section = null; return; }
-        const op = byKey.get(`${m[1]} ${m[2]}`);
-        if (!op) { err(name, i, `the API definition has no operation ${m[1]} ${m[2]}`); section = null; return; }
-        if ((m[3] ?? null) !== op.operationId) err(name, i, `${m[1]} ${m[2]} is \`${op.operationId}\` in the API definition`);
+        const here = atRoute(m[1], m[2]);
+        if (!here.length) { err(name, i, `the API definition has no operation ${m[1]} ${m[2]}`); section = null; return; }
+        const named = here.filter((o) => o.name === (m[3] ?? null));
+        const op = named.find((o) => o.file === name) ?? named[0] ?? (here.length === 1 ? here[0] : null);
+        if (!op) { err(name, i, `${m[1]} ${m[2]} is ${here.map((o) => `\`${o.name}\``).join(' or ')} in the API definition`); section = null; return; }
+        if ((m[3] ?? null) !== op.name) err(name, i, `${m[1]} ${m[2]} is \`${op.name}\` in the API definition`);
         if (op.file !== name) err(name, i, `${op.method} ${op.path} belongs in ${op.file} (its tag is "${op.tag}")`);
-        if (headingsHere.has(`${m[1]} ${m[2]}`)) err(name, i, `a second section for ${op.method} ${op.path}`);
-        headingsHere.add(`${m[1]} ${m[2]}`);
+        if (headingsHere.has(`${op.method} ${op.path} ${op.name}`)) err(name, i, `a second section for ${op.method} ${op.path}`);
+        headingsHere.add(`${op.method} ${op.path} ${op.name}`);
         section = { heading: line.slice(3), op, count: 0, file: name };
         sections.push(section);
         return;
@@ -1039,40 +1334,122 @@ function renderIndex(spec, parsed, files, ctx) {
 // ---------- commands ----------
 
 function cmdOps(prj, opts) {
-  const spec = loadSpec(prj.src);
+  const spec = loadSpec(prj);
   if (opts.json) {
-    console.log(JSON.stringify(spec.ops.map(({ raw, pathItem, defFile, loc, ...o }) => o), null, 1));
+    console.log(JSON.stringify(spec.ops.map(({ raw, pathItem, defFile, loc, ...o }) => ({ ...o, source: `spec/${rel(path.join(prj.src, 'spec'), loc?.file ?? defFile)}` })), null, 1));
     return 0;
   }
   const areas = new Map();
   for (const o of spec.ops) (areas.get(o.file) ?? areas.set(o.file, { tag: o.tag, area: o.area, ops: [] }).get(o.file)).ops.push(o);
-  console.log(`${spec.title}: ${spec.ops.length} operations in ${areas.size} areas (${rel(prj.root, spec.file)})`);
-  console.log('Each area: the file its rules go in; under it, the section heading of each operation. Records name an operation by its operationId.');
+  const from = spec.merge
+    ? `${plural(spec.files.length, 'definition')} merged by src/${spec.merge.file}`
+    : rel(prj.root, spec.file);
+  console.log(`${spec.title}: ${spec.ops.length} operations in ${areas.size} areas (${from})`);
+  console.log('Each area: the file its rules go in; under it, the section heading of each operation. Records name an operation by the name after "name it", else by its operationId.');
+  if (spec.merge) console.log('The operations, their names and areas are the merged API\'s, as SDK generation builds it; each one\'s text is in its own definition (`rules.mjs spec`).');
   for (const [file, a] of areas) {
     console.log(`\n${file}  (area "${a.area}", tag "${a.tag}", ${plural(a.ops.length, 'operation')})`);
-    for (const o of a.ops) console.log(`  ## ${o.heading}${o.operationId ? '' : `   [no operationId: name it ${o.key}]`}`);
+    for (const o of a.ops) console.log(`  ## ${o.heading}${o.key === o.operationId ? '' : `   [name it ${o.key}]`}${o.folder ? `   (${o.folder}/)` : ''}`);
   }
-  const ids = new Map();
-  for (const o of spec.ops) if (o.operationId) ids.set(o.operationId, [...(ids.get(o.operationId) ?? []), o]);
-  for (const [id, os] of ids) {
+  const keys = new Map();
+  for (const o of spec.ops) keys.set(o.key, [...(keys.get(o.key) ?? []), o]);
+  for (const [id, os] of keys) {
     if (os.length > 1) console.log(`\nwarning: ${os.map((o) => `${o.method} ${o.path}`).join(' and ')} share the operationId ${id}; a rule filed under it is listed under each. Say so in the report.`);
+  }
+  const where = (o) => `src/${rel(prj.src, o.loc?.file ?? o.defFile)}`;
+  const folded = spec.dropped.filter((o) => o.into);
+  const removedOps = spec.dropped.filter((o) => !o.into);
+  if (folded.length) {
+    console.log('\nMerged into an identical operation of another definition: file their rules under that one, and quote either file:');
+    for (const o of folded) console.log(`  ${o.method} ${o.path} (${o.operationId})   ${where(o)}   [name it ${o.into.key}]`);
+  }
+  if (removedOps.length) {
+    console.log(`\nNot in the merged API, so not in the SDKs or the plugin, and given no rules (the import removed ${removedOps.length === 1 ? 'it' : 'them'}, for example by a tag src/${spec.merge.file} removes, or a method it does not support):`);
+    for (const o of removedOps) console.log(`  ${o.method} ${o.path}${o.operationId ? ` (${o.operationId})` : ''}   ${where(o)}`);
+  }
+  if (spec.ambiguous.length) {
+    console.log(`\nwarning: could not tell which of these operations the merged API kept, on a route several definitions share: ${spec.ambiguous.join(', ')}. Check their names above against the definitions, and say so in the report.`);
+  }
+  for (const e of spec.orphans) console.log(`\nwarning: the merged API has ${e.method} ${e.route} (${e.name}), which no definition in src/spec/ has. Run \`rules.mjs merged\` again.`);
+  for (const l of spec.leftOut) {
+    console.log(`\nwarning: src/${rel(prj.src, l.file)} is left out of the SDKs and the plugin: ${l.why}. To build from several definitions, put each in a folder of its own beside an APIMATIC-META.json whose MergeConfiguration has MergeApis true. Ask the user before going on.`);
   }
   return 0;
 }
 
+// Ask APIMatic for the merged API: its operations, their names and areas. The definitions themselves stay the source
+// of every rule; this only says which operations SDK generation sees, under what name.
+function cmdMerged(prj, opts) {
+  const found = findDefinitions(prj.src);
+  if (!found.merge) { console.log('src/spec/ merges no APIs: nothing to do'); return 0; }
+  const dir = path.join(prj.work, MERGED);
+  const next = `${dir}.new`;
+  const outDir = path.join(next, 'transformations');
+  fs.rmSync(next, { recursive: true, force: true });
+  if (opts.from) {
+    // A merged API you already have, from `apimatic api transform --format=apimatic` on a zip of src/spec/.
+    let doc;
+    try { doc = JSON.parse(readText(opts.from)); } catch (e) { throw new Fail(`--from ${opts.from}: not a JSON file (${e.message})`); }
+    if (!Array.isArray(doc.Endpoints)) throw new Fail(`--from ${opts.from}: no Endpoints; give the APIMATIC format output of \`apimatic api transform\``);
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.copyFileSync(opts.from, path.join(outDir, 'spec_APIMATIC.json'));
+    fs.writeFileSync(path.join(next, 'fingerprint.txt'), `${specFingerprint(prj.src)}\n`);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.renameSync(next, dir);
+    console.log(`The merged API has ${plural(doc.Endpoints.length, 'operation')}, from ${plural(found.defs.length, 'folder')}: ${WORK}/${MERGED}/. Run \`rules.mjs ops\` next.`);
+    return 0;
+  }
+  fs.mkdirSync(next, { recursive: true });
+  const zip = path.join(next, 'spec.zip');
+  zipFolder(path.join(prj.src, 'spec'), zip);
+  const args = ['api', 'transform', '--format=apimatic', `--file=${zip}`, `--destination=${next}`, '--force'];
+  // Windows runs the CLI through its .cmd shim, which needs a shell: give it one command line, its arguments quoted.
+  // The name stays bare: cmd.exe gives a batch file called by a quoted name the wrong folder for itself (%~dp0).
+  const r = process.platform === 'win32'
+    ? spawnSync(`apimatic ${args.map((a) => `"${a}"`).join(' ')}`, { encoding: 'utf8', shell: true })
+    : spawnSync('apimatic', args, { encoding: 'utf8' });
+  fs.rmSync(zip, { force: true });
+  const out = isDir(outDir) && fs.readdirSync(outDir).find((n) => /_APIMATIC\.json$/i.test(n));
+  let doc = null;
+  if (out) try { doc = JSON.parse(readText(path.join(outDir, out))); } catch { doc = null; }
+  if (r.error || r.status !== 0 || !Array.isArray(doc?.Endpoints)) {
+    fs.rmSync(next, { recursive: true, force: true });
+    const said = `${r.stdout ?? ''}${r.stderr ?? ''}`.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n/).filter((l) => /\S/.test(l) && !/Transforming API/.test(l)).slice(-6).join('\n');
+    throw new Fail(`\`apimatic api transform\` did not give the merged API${r.error ? ` (${r.error.message})` : ''}. Is the APIMatic CLI installed and logged in (\`apimatic auth login\`)?\n${said}`);
+  }
+  fs.writeFileSync(path.join(next, 'fingerprint.txt'), `${specFingerprint(prj.src)}\n`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.renameSync(next, dir);
+  console.log(`The merged API has ${plural(doc.Endpoints?.length ?? 0, 'operation')}, from ${plural(found.defs.length, 'folder')}: ${WORK}/${MERGED}/. Run \`rules.mjs ops\` next.`);
+  return 0;
+}
+
 function cmdSpec(prj, opts) {
-  const spec = loadSpec(prj.src);
+  const spec = loadSpec(prj);
   const picked = pickOps(spec, opts.targets);
   const out = [];
   const P = new Printer(prj);
   if (opts.targets.includes('info')) {
-    if (/\.json$/i.test(spec.file)) out.push(...P.general(spec.file, jsonDoc(spec.file)), '');
-    else out.push(`The API as a whole: read info, servers, the security schemes and the tags at the top of ${P.cite(spec.file)}.`, '');
+    for (const f of spec.files) {
+      if (/\.json$/i.test(f)) out.push(...P.general(f, jsonDoc(f)));
+      else {
+        const parts = yamlLines(readText(f)).flatMap((l, i) => {
+          const k = l.match(/^([A-Za-z_$][^:\s#]*)\s*:/)?.[1];
+          return k && !['openapi', 'swagger', 'paths', 'components', 'definitions', 'parameters', 'responses'].includes(k) ? [`${k} (line ${i + 1})`] : [];
+        });
+        out.push(`## The API as a whole   (${P.cite(f)})`, `Read these parts at the top of ${P.cite(f)}, and the security schemes under components: ${parts.join(', ')}.`);
+      }
+      if (spec.merge) {
+        const own = spec.ops.filter((o) => o.folders.includes(spec.folderOf.get(f)));
+        out.push(`What this part states holds only for the operations of this definition: file a rule from it under each of them, and as a rule for every request only when every definition states it. They are: ${own.map((o) => `\`${o.key}\``).join(', ')}.`);
+      }
+      out.push('');
+    }
   }
   const yaml = picked.filter((o) => !o.raw);
   if (yaml.length) {
     out.push('These operations are in YAML files: read each one where it starts, and every schema it refers to. Cite the file you quote from.', '');
-    for (const o of yaml) out.push(`## ${o.heading}   (src/${rel(prj.src, o.loc.file)}:${o.loc.line})`);
+    for (const o of yaml) out.push(`## ${o.heading}${nameIt(o)}   (src/${rel(prj.src, o.loc.file)}:${o.loc.line})`);
     out.push('');
   }
   const json = picked.filter((o) => o.raw);
@@ -1090,7 +1467,7 @@ function cmdSpec(prj, opts) {
 }
 
 function cmdQuotes(prj) {
-  const spec = loadSpec(prj.src);
+  const spec = loadSpec(prj);
   const set = requireRecords(prj);
   const { errors, warnings, checked } = quoteProblems(set, spec, prj);
   for (const w of warnings) console.log(`warning: ${w}`);
@@ -1101,7 +1478,7 @@ function cmdQuotes(prj) {
 }
 
 function cmdWrite(prj) {
-  const spec = loadSpec(prj.src);
+  const spec = loadSpec(prj);
   const set = requireRecords(prj);
   const ctx = loadContext(prj);
   const errors = [...checkRecords(set, spec, prj), ...ctx.errors, ...strayEntries(prj)];
@@ -1130,7 +1507,7 @@ function cmdWrite(prj) {
 }
 
 function cmdMerge(prj, opts) {
-  const spec = loadSpec(prj.src);
+  const spec = loadSpec(prj);
   const set = requireRecords(prj);
   const errors = checkRecords(set, spec, prj);
   if (errors.length) throw new Fail(`fix the records first (rules.mjs quotes lists the problems): ${errors[0]}`);
@@ -1197,7 +1574,7 @@ function cmdSample(prj, opts) {
 }
 
 function cmdReview(prj) {
-  const spec = loadSpec(prj.src);
+  const spec = loadSpec(prj);
   const set = requireRecords(prj);
   const file = path.join(prj.work, 'review.jsonl');
   if (!isFile(file)) throw new Fail(`no ${WORK}/review.jsonl: the second pass writes its verdicts there`);
@@ -1240,7 +1617,7 @@ function cmdReview(prj) {
 
 function cmdCheck(prj) {
   if (!isDir(prj.rules)) throw new Fail('no src/rules/ folder; run `rules.mjs write`');
-  const spec = loadSpec(prj.src);
+  const spec = loadSpec(prj);
   const files = ruleFilesOnDisk(prj);
   const parsed = readRuleFiles(prj, spec, files);
   const ctx = loadContext(prj);
@@ -1279,7 +1656,7 @@ function cmdCheck(prj) {
   return errors.length ? 1 : 0;
 }
 
-const COMMANDS = { ops: cmdOps, spec: cmdSpec, quotes: cmdQuotes, write: cmdWrite, merge: cmdMerge, sample: cmdSample, review: cmdReview, check: cmdCheck };
+const COMMANDS = { merged: cmdMerged, ops: cmdOps, spec: cmdSpec, quotes: cmdQuotes, write: cmdWrite, merge: cmdMerge, sample: cmdSample, review: cmdReview, check: cmdCheck };
 
 try {
   const opts = parseArgs(process.argv.slice(2));

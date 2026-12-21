@@ -33,7 +33,7 @@ One record per rule: one condition and one outcome. Split a sentence that states
 
 ## Which rules are your group's
 
-A rule belongs to the group that owns the operation whose request it governs. If it also governs operations of other groups, list them all in `operations`; still only the owning group writes it. Rules for every request and for background jobs belong to the `general` group; another group records one only when it is stated in a page no other group reads.
+A rule belongs to the group that owns the operation whose request it governs. If it also governs operations of other groups, list them all in `operations`; still only the owning group writes it. Rules for every request and for background jobs belong to the `general` group, and so do the rules the top of one merged definition states for its operations alone (its security scopes, servers, limits); another group records one only when it is stated in a page no other group reads.
 
 ## How a group works
 
@@ -47,9 +47,9 @@ A rule belongs to the group that owns the operation whose request it governs. If
 
 - **The quote** is the words that state the rule, copied exactly: from the file itself, or for a JSON definition from what `rules.mjs spec` prints. Give each source that states the rule.
 - **The outcome** is only what the source states: a status the text names, the error code or message exactly as written, the silent effect. When it states none, leave all three `null`.
-- **`loud` or `silent`** follows the outcome: an error the API returns is `loud`; a result with no error is `silent`. When the source says the API refuses or rejects but gives no status, it is still `loud`.
+- **`loud` or `silent`** follows the outcome: an error the API returns is `loud`, and so is a refusal or rejection the source states without a status. Anything else is `silent`, including a requirement whose outcome no source states ("must", "cannot", "only"): an app cannot count on an error no source names.
 - **`app_must`** is what a careful app does about the rule, one imperative sentence that follows from the source: "Send currency when the subscription must be billed in another currency", not "Handle currencies correctly".
-- **A statement about an endpoint the API definition does not have** gets no record. Note it in `rules-work/groups.md`, under the group, with its page, for the report. A statement about an operation it has is never this case, even when the definition does not show the rule or its error.
+- **A statement about an endpoint the API definition does not have** gets no record. Note it in `rules-work/groups.md`, under the group, with its page. When an app needs it to use this API (a step on another system, such as signing in on its site or sending a file to a URL the API returns), its page is business context (Step 4 of `SKILL.md`); otherwise it goes in the report. A statement about an operation it has is never this case, even when the definition does not show the rule or its error.
 - **Knowledge that is not about one operation** gets no record either; note it the same way: a workflow across operations, a mapping to another system, the product's UI. Its page can still reach the plugin whole, as business context (Step 4 of `SKILL.md`). That is about the statements, not the page: a business rule of this API that such a page states, such as a refusal by one operation the definition has, is recorded as on any other page, whatever the caller is doing when it applies ("when importing", "during a migration"). What the page says about another system's API stays unrecorded. In `examples/project/`, the migration guide's "a subscription in a currency the plan has no price for is refused" is a rule of `createSubscription`, and the guide is one of its sources.
 
 ## When sources disagree
