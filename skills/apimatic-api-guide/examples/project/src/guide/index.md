@@ -1,10 +1,10 @@
 # Example Billing: API guide
 
-29 facts about Example Billing beyond its request and response contracts, 1 recipe and 1 host adapter. Of the 47 items, 33 apply, 14 do not.
+31 facts about Example Billing beyond its request and response contracts, 1 recipe and 1 host adapter. Of the 48 items, 34 apply, 14 do not.
 
 - Open the file of the stage the work is in, not the whole folder.
 - A rule about one operation is in `business-rules/`, and the contract of each operation is in the SDK map. This folder does not repeat them.
-- Each line ends with its evidence (`stated` by a source, `observed` in a sandbox call, `both`, or `authored` by the provider), its sources and its id.
+- Each line ends with its evidence (`stated` by a source, `observed` in a sandbox call, `both`, `authored` by the provider, or `pattern`, a practice this guide recommends that the provider does not state), its sources and its id.
 
 | ID | Item | Applies | Variant | File | Records | Evidence |
 |---|---|---|---|---|---|---|
@@ -19,9 +19,9 @@
 | 3.6 | Collect secrets from the user safely | yes | the user stores the secret | `access.md` | 1 | 1 authored |
 | 5.1 | Build a correct request | yes |  | carried by the SDK map and business-rules/ | 0 |  |
 | 5.3 | Pin the API version | no: the API has no versions of its own |  |  |  |  |
-| 5.4 | Check generated code before running it | yes | type-check, then the mock server | `testing.md` | 1 | 1 authored |
+| 5.4 | Check generated code before running it | yes | type-check, then the mock server | `testing.md` | 1 | 1 pattern |
 | 5.5 | Base URL, gateway and auth header | yes | direct to the provider | `calls.md` | 1 | 1 stated |
-| 6.1 | Parse the response shape | yes | a list envelope | `responses.md` | 1 | 1 stated |
+| 6.1 | Parse the response shape | yes | a list envelope, the bare resource | `responses.md` | 1 | 1 stated |
 | 6.2 | Page through lists | yes | cursor | `responses.md` | 1 | 1 both |
 | 6.3 | Recover from errors | yes | a provider envelope with a code | `responses.md` | 1 | 1 stated |
 | 6.4 | Respect rate limits and retry | yes | a fixed window per key | `responses.md` | 1 | 1 stated |
@@ -36,7 +36,7 @@
 | 7.6 | Store locally or read from the provider | no: the app keeps only the subscription id |  |  |  |  |
 | 7.7 | Gate features by plan or role | no: access follows one status, which the recipe states |  |  |  |  |
 | 7.8 | Reuse working code | yes |  | carried by the code folder of each language | 0 |  |
-| 7.9 | Go beyond the first use case | yes |  | `decide.md` | 1 | 1 stated |
+| 7.9 | Go beyond the first use case | yes |  | `decide.md` | 2 | 1 stated, 1 authored |
 | 8.1 | Use valid test data | yes | fixed test values | `testing.md` | 1 | 1 stated |
 | 8.2 | Trigger events on demand | no: the docs name no way to send a test event |  |  |  |  |
 | 8.3 | Write automated tests | yes | tests against the mock server | `testing.md` | 1 | 1 authored |
@@ -50,6 +50,7 @@
 | 10.4 | Debug production problems | yes | request ids in responses | `operate.md` | 1 | 1 stated |
 | 10.6 | Rotate, revoke or remove an integration | yes | rotate a key | `operate.md` | 1 | 1 authored |
 | 10.7 | Track usage and cost | yes | the dashboard only | `operate.md` | 1 | 1 stated |
+| 11.1 | Stop and ask before writes and destructive actions | yes | actions that need the user's yes | `working-rules.md` | 1 | 1 authored |
 | 11.2 | Ask the user for business inputs | yes | inputs asked once | `working-rules.md` | 1 | 1 authored |
 | 11.3 | Tell the user the right thing | no: no step needs a fixed message beyond the secret request of item 3.6 |  |  |  |  |
 | 11.4 | Avoid known mistakes | yes | rules taken from the provider's docs | `working-rules.md` | 1 | 1 stated |

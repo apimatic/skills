@@ -6,7 +6,7 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 
 - **Applies when:** the API has a sandbox or a test mode.
 - **Variants:** fixed test values (card numbers, phone numbers, addresses) that give set outcomes; test accounts or users the provider supplies; a clock the test can move; simulator endpoints.
-- **Must state:** a table of each value and the outcome it gives; behaviour that exists only in the sandbox; how test data is cleared.
+- **Must state:** a table of each value and the outcome it gives; behaviour that exists only in the sandbox; whether test data can be cleared, and how.
 - **Sources:** docs or web, live.
 - **Done when:** every value has a source.
 
@@ -16,12 +16,12 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 - **Variants:** a simulation operation in the API; a provider command-line tool; a "send test" action in the dashboard; replay from an event log; causing the real action in the sandbox.
 - **Must state:** the operation or command; how a simulated payload differs from a real one; how a delivery reaches a local server.
 - **Sources:** spec, docs or web, live.
-- **Done when:** one simulated event reaches the handler template and passes verification.
+- **Done when:** one real event of the sandbox, not only a simulated one, reaches the handler template, passes verification and is recognised by the SDK.
 
 ## 8.3 Write automated tests
 
 - **Applies when:** always.
-- **Variants:** unit tests with a faked transport, as the testing skill of each language teaches; tests against the APIMatic mock server; fixtures recorded from real sandbox responses and deliveries; sandbox tests that are skipped without credentials.
+- **Variants:** unit tests with a faked transport, as the testing skill of each language teaches; tests against the APIMatic mock server, for calls it can show; fixtures from examples the provider publishes; fixtures recorded from real sandbox responses and deliveries; sandbox tests that are skipped without credentials.
 - **Must state:** each test file and what it proves; the command that runs them; where each fixture came from (a published example or a real delivery).
 - **Sources:** sdk, live, authored.
 - **Done when:** the tests pass with no credentials.
@@ -48,7 +48,7 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 - **Variants:** one table of variables and one of addresses; each host adds how it sets variables for a deployment and what the deployed address is (`adapters.md`).
 - **Must state:** every variable with its name, whether it is secret, and whether its value differs per environment; every address that must be registered at the provider (webhook destination, redirect address, allowed origin); the HTTPS requirement.
 - **Sources:** sdk (variable names), authored; host records from the host's public docs.
-- **Done when:** the variable table equals the set of variables the code files read.
+- **Done when:** the variable table equals the set of variables the code files read. It is finished in Step 7, when the code exists.
 
 ## 9.3 Pass provider review
 
@@ -61,7 +61,7 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 ## 10.1 Notice changes and deprecations
 
 - **Applies when:** always. When the provider announces changes nowhere, one record says so.
-- **Variants:** a dated changelog page; a feed or mailing list; deprecation or sunset headers on responses; operations and fields marked deprecated in the definition; announcements in the dashboard only; none.
+- **Variants:** a dated changelog page; a feed or mailing list; deprecation or sunset headers on responses; operations and fields marked deprecated in the definition; an early-access or beta programme; announcements in the dashboard only; none.
 - **Must state:** where changes are announced and how to follow them; how a deprecation is signalled; each operation or field the definition marks deprecated, with what replaces it; the date on which a version or operation stops working, when one is given; how much notice the provider commits to; what the provider counts as a breaking change; how a feature in beta is labelled, and what may change in it.
 - **Sources:** spec (the deprecated marks), web, docs.
 - **Done when:** every operation the definition marks deprecated is in a record with its replacement or "none stated", and the changelog has a `web` source with its date. An agent is told to read the changelog since the date of the newest record before it writes code.
@@ -72,7 +72,7 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 - **Variants:** between dated versions; between major versions or generations; from an older product of the same provider; none (a "no").
 - **Must state, per migration:** from which version to which; the deadline; a table of what changed (the old operation, field or behaviour, the new one, and what the app changes); whether old and new can run side by side, and the order of work; data that must be moved; how to test the result. A migration with ordered calls is also a recipe, built on request.
 - **Sources:** web, docs, spec.
-- **Done when:** every row of the table has a source, and every operation it names exists in the definition. Moving code to a new SDK version stays in the upgrade skill of each language, and moving from another provider's API stays with the business context of the `apimatic-business-rules` skill.
+- **Done when:** every row of the table has a source, and every operation of the current API it names exists in the definition. Moving code to a new SDK version stays in the upgrade skill of each language, and moving from another provider's API stays with the business context of the `apimatic-business-rules` skill.
 
 ## 10.3 Know if the provider is down
 
@@ -86,22 +86,22 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 
 - **Applies when:** always.
 - **Variants:** request ids in responses; logs in the provider's dashboard; an events or log operation in the API; a webhook delivery log; the SDK's logging switch.
-- **Must state:** what to log (ids and codes, never secrets or personal data); where the owner looks; a table of symptom, likely cause and what to check; the lookups the inspect script offers.
+- **Must state:** what to log (ids and codes, never secrets or personal data); where the owner looks; a table of symptom, likely cause and what to check (a script command, a dashboard path, the status page or the browser console); the lookups the inspect script offers.
 - **Sources:** docs or web, sdk, authored.
-- **Done when:** every symptom in the table names a script command or a dashboard path.
+- **Done when:** every symptom in the table names where to look.
 
 ## 10.6 Rotate, revoke or remove an integration
 
 - **Applies when:** always.
 - **Variants:** rotate a key; rotate a webhook secret; revoke a user's grant; switch off a webhook destination; archive or delete objects at the provider; duties to delete data.
-- **Must state:** steps per credential, in an order that causes no downtime; the removal list (code, variables, provider side); how the app behaves when the provider side is removed from outside.
+- **Must state:** steps per credential, in an order that causes no downtime, and what to do for a secret that cannot be rotated in place; the removal list (code, variables, provider side); how the app behaves when the provider side is removed from outside.
 - **Sources:** docs or web, authored.
 - **Done when:** every credential of 3.1 has rotation steps, and every object a script creates has a removal step.
 
 ## 10.7 Track usage and cost
 
 - **Applies when:** item 1.4 applies.
-- **Variants:** no usage data; a usage operation in the API; the dashboard only; a known cost per call.
+- **Variants:** no usage data; a usage operation in the API; the dashboard only; a known cost per call; a fee per sale.
 - **Must state:** what is billed; how to read usage; patterns that raise cost (polling, one call per item); limits or alerts the owner can set.
 - **Sources:** web, spec, live.
 - **Done when:** the billable unit matches 1.4, and a usage script, when there is one, only reads.

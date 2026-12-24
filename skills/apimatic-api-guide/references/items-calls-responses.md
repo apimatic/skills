@@ -11,7 +11,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 ## 5.3 Pin the API version
 
 - **Applies when:** the API has versions of its own, apart from the SDK's version.
-- **Variants:** no versioning (a "no"); the version in the path; a dated version header; a default version set on the account; a query parameter; fixed by the SDK build.
+- **Variants:** no versioning (a "no"); the version in the path; a version header, dated or numbered; a default version set on the account; a query parameter; fixed by the SDK build.
 - **Must state:** the API version the SDK was built from; how a call selects a version, and what applies when it sends none. How changes are announced, and when a version stops working, are item 10.1.
 - **Sources:** spec, sdk, web, live.
 - **Done when:** the stated version is the API's and not the SDK package's.
@@ -20,7 +20,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always.
 - **Variants:** compile or type-check against the typed SDK; validate a value against the SDK's model at run time; send the call to the mock server and read its mismatch report; a validator the provider publishes.
-- **Must state:** the command for each language; the order of the checks (type-check, then the tests, then the sandbox).
+- **Must state:** the order of the checks (type-check, then the tests, then the sandbox); a command only where the SDK skills do not already give it.
 - **Sources:** sdk, authored.
 - **Done when:** the checks run on a clean copy of one template.
 
@@ -36,7 +36,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always.
 - **Variants:** the bare resource; an envelope with data and metadata; a list envelope; a union chosen by a discriminator; errors inside a 200 body; no body; a file or a stream; a job handle to poll.
-- **Must state:** the envelope's fields and where the SDK exposes them; fields that are null in practice; money units; date and time format and zone; id formats; for a file the API produces (a report or an export), its format and columns; what the app does with a value the SDK cannot place, such as an unknown enum value.
+- **Must state:** the envelope's fields and where the SDK exposes them; fields that are null or absent in practice (found by the read sweep of `sdk-check.md`); money units; date and time format and zone; id formats; for a file the API produces (a report or an export), its format and columns; what the app does with a value the SDK cannot place, such as an unknown enum value.
 - **Sources:** spec, sdk, live, docs.
 - **Done when:** each "null in practice" claim has a `live` source.
 
@@ -52,14 +52,14 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always.
 - **Variants:** *Body:* a problem-details object; a provider envelope with a code and field errors; plain text; errors inside a 200 body. *Identity:* the status only; a machine-readable code; a code with field errors.
-- **Must state:** the body shape and the SDK error type that carries it; a table of code, meaning, what the app does and what to tell the user; which errors may be retried; the request id to log; what the app does when the credential is revoked, which is never to grant access.
+- **Must state:** the body shape and the SDK error type that carries it; a table of code, meaning, what the app does and what to tell the user (what to tell the user is a `pattern` when no source gives it); the errors met during setup, such as a missing account setting; which errors may be retried; the request id to log; what the app does when the credential is revoked, which is never to grant access.
 - **Sources:** spec, sdk, docs or web, live.
 - **Done when:** every code in the table has a source. Handling code stays in the error-handling skill of each language.
 
 ## 6.4 Respect rate limits and retry
 
 - **Applies when:** always. When the provider documents no limit, one record says so.
-- **Variants:** not documented; a fixed window per key; limits per group of endpoints; a concurrency limit; a quota per day or month; a cost in points per call.
+- **Variants:** not documented; a fixed window per key; limits per group of endpoints; limits per address or per resource; a concurrency limit; a quota per day or month; a cost in points per call.
 - **Must state:** the numbers, their unit and what they count per (key, account, address); the response headers; the status and body when exceeded, and how long to wait; what the SDK retries by default, and what the app must change; response times the provider states, the operations that are slow, and the timeout to set; differences in the sandbox.
 - **Sources:** docs or web, sdk (the retry settings), live.
 - **Done when:** the SDK's default retry statuses are compared with the provider's guidance, and each difference is a record.
@@ -83,7 +83,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 ## 6.7 Avoid race conditions
 
 - **Applies when:** two callers can change one resource, events can arrive out of order, or the app runs more than one instance.
-- **Variants:** none known; version checks that answer 409 or 412; provider locks that refuse a second change in progress; events delivered twice or out of order; reads that lag behind writes; scheduled jobs run by several instances.
+- **Variants:** none known; version checks that answer 409 or 412; provider locks that refuse a second change in progress; an update that replaces a whole list, so two writers overwrite each other; events delivered twice or out of order; reads that lag behind writes; scheduled jobs run by several instances.
 - **Must state:** the operations that can conflict and the status returned; the pattern for each (re-read and retry, newest timestamp wins, lease a job); which jobs are safe on several instances.
 - **Sources:** docs, live, authored.
 - **Done when:** every scheduled job in a script or template says whether two copies may run.

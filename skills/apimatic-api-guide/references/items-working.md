@@ -1,14 +1,22 @@
 # Item cards: how the agent works (stages 11 and 12)
 
-Read `records.md` first. Most of these facts are authored: no definition or docs page states them, so the provider answers and each record names its author.
+Read `records.md` first. No definition or docs page states most of these facts. Where the provider answers, the record is `authored` and names its author. Where the guide recommends a practice of its own, the record is a `pattern` and says why (`sources.md`).
 
 The guide does not tell an app where its files go or in which order to build them. The project's own conventions, and the plan the integrate skill has the agent write, decide that.
+
+## 11.1 Stop and ask before writes and destructive actions
+
+- **Applies when:** an agent or the app can change or remove something at the provider.
+- **Variants:** actions that need the user's yes; actions the agent may take alone in the sandbox; actions only the account owner can take.
+- **Must state:** the list of actions that wait for the user's yes for that action, in `fields.needs_a_yes`: any write with a live credential, taking money or giving it back, ending something at once, deleting or archiving; what the agent may do alone (reads, and sandbox writes it cleans up); what only the owner can do in the dashboard.
+- **Sources:** docs or web, authored, pattern.
+- **Done when:** every write operation a recipe or a script calls falls in one of the three groups, and no script takes a listed action without a confirmation.
 
 ## 11.2 Ask the user for business inputs
 
 - **Applies when:** any recipe needs a decision only the user can make.
 - **Variants:** inputs asked once, before anything is created; inputs asked per recipe.
-- **Must state:** one record per input, or per group asked together: the question, why it is needed, whether the agent may suggest a default, and when it is asked; what the agent fetches itself and must never ask for; what to do when nobody can answer, which is labelled placeholders in the sandbox only.
+- **Must state:** one record per input, or per group asked together: the question, why it is needed, whether the agent may suggest a default, and when it is asked (code with clearly marked placeholders may be written first; nothing is created at the provider before the answer); the choices a recipe turns on, such as a trial and its length; what the agent fetches itself and must never ask for; what to do when nobody can answer, which is labelled placeholders in the sandbox only.
 - **Sources:** authored.
 - **Done when:** every input a recipe marks `user` is covered by a record.
 

@@ -14,15 +14,15 @@ Read `records.md` first. This stage holds most of the code: recipes, webhook han
 
 - **Applies when:** the API sends webhooks.
 - **Variants:** *Verification:* an HMAC over the raw body with a shared secret; a signature checked with a public key; a token on the delivery; a client certificate; an address allowlist only; none, so the handler fetches the object by id before trusting it. *Registration:* in the dashboard; by API; both.
-- **Must state:** the header name, the algorithm, the exact string that is signed and the time tolerance; whether the SDK ships a verifier or a template supplies one; that the handler needs the raw body, and where that puts the route in the middleware order; the response the provider expects and its time limit; who registers the destination and how; where the secret is stored.
+- **Must state:** the header name, the algorithm, the exact string that is signed and the time tolerance; whether the SDK ships a verifier or a template supplies one; that the handler needs the raw body, and where that puts the route in the middleware order; the response the provider expects and its time limit; who registers the destination and how; where the secret is stored; what the handler answers when verification fails; how a delivery reaches a local server while the app is built (a tunnel); and that a verified event of a type the app handles, which the SDK cannot read, is stored and reported, never answered 2xx and dropped.
 - **Sources:** spec (the webhooks block), sdk, docs or web, live (a simulated delivery).
-- **Done when:** a test accepts a captured real delivery and rejects an altered one.
+- **Done when:** a test accepts a captured real delivery and rejects an altered one, and a test shows that an event the SDK cannot read is kept.
 
 ## 7.3 Event types, ordering and retries
 
 - **Applies when:** the API sends webhooks or event streams.
 - **Variants:** delivered at least once, or at most once; ordered or unordered; the full object in the payload, or an id to fetch; one destination receives every event of the account, or events are filtered per destination.
-- **Must state:** a table of event, when it is sent, its SDK payload model and what the app does; the key to drop duplicates on; the field that orders events; the retry schedule per environment, and what happens after the last try; how to replay an event; how to tell the events of another app on the same account.
+- **Must state:** a table of event, when it is sent, its SDK payload model and what the app does; which events a destination should subscribe to for each recipe; the key to drop duplicates on; the field that orders events; the retry schedule per environment, and what happens after the last try; how to replay an event; how to tell the events of another app on the same account.
 - **Sources:** spec, sdk, docs or web, live.
 - **Done when:** every event a recipe relies on is in the table, and the handler test delivers one event twice and two events out of order. What the API does on its own after an operation is a business rule.
 
@@ -30,7 +30,7 @@ Read `records.md` first. This stage holds most of the code: recipes, webhook han
 
 - **Applies when:** the provider ships something the end user sees: a hosted page, a redirect, an embedded component or a consent screen.
 - **Variants:** none; a full-page redirect with a return URL; an overlay or popup; an inline component; a mobile SDK; a link to a hosted portal.
-- **Must state:** the library, its exact package name and how it must be loaded; that it is initialised once, and with which credential; the client-side events it emits, and which of them are not proof of the result; return URLs and any domain the provider must approve; what the app must draw itself; limits inside preview frames and in-app browsers.
+- **Must state:** the library, its exact package name and how it must be loaded; that it is initialised once, and with which credential; the client-side events it emits, and which of them are not proof of the result; return URLs and any domain the provider must approve; how a purchase or session stays tied to the signed-in user; what the app must draw itself; limits inside preview frames and in-app browsers.
 - **Sources:** docs or web, live, authored.
 - **Done when:** the web template works in a browser tab against the sandbox, and no client-side event unlocks anything by itself.
 
@@ -46,17 +46,17 @@ Read `records.md` first. This stage holds most of the code: recipes, webhook han
 
 - **Applies when:** the app keeps anything about the provider's entities.
 - **Variants:** store nothing; store ids and links to the app's users only; a copy built from events, used for decisions; a full copy kept in sync; the provider's metadata fields for the app's own attributes.
-- **Must state:** the source of truth per entity; the fields the app may keep; one wrong and one right example; how a local copy stays current, and the job that reconciles it with the provider when one is needed (what it compares and how often); where attributes the provider has no field for are kept.
+- **Must state:** the source of truth per entity; the fields the app may keep; one wrong and one right example; how a local copy stays current, and the job that reconciles it with the provider when one is needed (what it compares and how often); how a customer at the provider is linked to the app's user, and what must not decide that link; data the app must not store; where attributes the provider has no field for are kept.
 - **Sources:** authored, docs.
 - **Done when:** no template table repeats a value the provider owns, beyond the fields the records list.
 
 ## 7.7 Gate features by plan or role
 
 - **Applies when:** data from this API decides what a user may do.
-- **Variants:** by a status; by an entitlement object; by a role or permission; by a seat or licence count; by a one-time purchase.
-- **Must state:** the server-side check; which states grant access and which do not, grace states included; the level it protects (product, tier, account); that nothing the browser sends is proof; how long a result may be cached.
+- **Variants:** by a status; by an entitlement object; by a map from product or price to features; by a role or permission; by a seat or licence count; by a one-time purchase.
+- **Must state:** the server-side check; which states grant access and which do not, grace and trial states included; what takes a grant back (a refund, a partial refund, a dispute, a cancellation) and the state to store for it; what happens when several kinds of item are bought together; the level it protects (product, tier, account); that nothing the browser sends is proof; how long a result may be cached.
 - **Sources:** docs, authored.
-- **Done when:** a test shows that a user without the grant is refused.
+- **Done when:** a test shows that a user without the grant is refused, one that a grant taken back is refused, and one that every item of a mixed purchase is granted.
 
 ## 7.8 Reuse working code
 
@@ -67,6 +67,6 @@ Read `records.md` first. This stage holds most of the code: recipes, webhook han
 ## 7.9 Go beyond the first use case
 
 - **Applies when:** always.
-- **Must state:** one record per user goal, in business terms, with `fields.recipe` naming its recipe file and whether it is built by default or on request; one record for the goals the API cannot serve, with the nearest supported pattern.
+- **Must state:** one record per user goal, in business terms, with `fields.recipe` naming its recipe file and whether it is built by default or on request; one record with `fields.not_served`, the list of goals the API cannot serve, each with the nearest supported pattern (an empty list when you found none).
 - **Sources:** docs or web, authored.
-- **Done when:** every goal has a recipe and every recipe is named by a goal (`guide.mjs check` enforces this).
+- **Done when:** every goal has a recipe, every recipe is named by a goal, and the `not_served` record exists (`guide.mjs check` enforces all three).

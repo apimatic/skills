@@ -13,3 +13,6 @@ Variant: `a share of each transaction`.
 
 - The plugin serves one goal: start a subscription for a customer and give access once it is paid. *(stated; docs `content/guides/subscriptions.md`; `7.9.1`)*
   - built: by default
+- The API cannot take a one-time payment; the nearest pattern is a plan that is cancelled after its first payment. *(authored; provider, 2026-12-24; `7.9.2`)*
+  - not served:
+    - one-time payments

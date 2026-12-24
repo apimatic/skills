@@ -10,6 +10,7 @@ A record counts only when a source states it or a sandbox call shows it. Use the
 | 4 | `web` | The provider's own public sites: documentation, pricing, terms, status, changelog | Only the provider's own domains. Save the page text first, then quote the saved text |
 | 5 | `live` | A call to the provider's sandbox | Only with a sandbox credential the user supplied in an environment variable. Read before you write |
 | 6 | `authored` | An answer from someone who speaks for the provider | For what no source states. Ask once, with all questions together |
+| 7 | `pattern` | A practice this guide recommends, which the provider does not state | Only for how to build safely on the facts, never for how the API behaves. Give the reason |
 
 Do not use what you remember about this API or one like it, a forum, a blog, another company's site, or the user's application code. If you are unsure whether a source states something, it does not: write the question down for the provider.
 
@@ -21,7 +22,7 @@ Do not use what you remember about this API or one like it, a forum, a blog, ano
 
 ## docs
 
-Read every page under `src/content/` once, and note per page which items it speaks to. A page about one operation's behaviour belongs to the business rules. A page that walks through several calls is a recipe (`recipes-and-code.md`).
+Read every page under `src/content/` once, and note per page which items it speaks to. A page about what the API enforces belongs to the business rules, also when the rule spans several operations: that skill's record takes a list of operations. A page that walks through several calls is a recipe (`recipes-and-code.md`).
 
 ## web
 
@@ -52,6 +53,12 @@ With no sandbox credential, write no `live` source. The report then says which f
 - An answer becomes a record with `evidence` `authored` and a source naming the author, the date and the question.
 - Do not answer on the provider's behalf. An unanswered question stays `unknown`, and the report lists it.
 
+## pattern
+
+Some lines of a card ask for a practice and not a fact of the provider: never seed when the app starts, name test objects with a prefix, what to tell a user after a refused payment, when to raise a go-live step. No provider page states these, and they are not the provider's answer either. Write them with `evidence` `pattern` and a source `{"kind": "pattern", "reason": "..."}` that says in one line why the guide recommends it. The published line is marked as a practice of the guide, so an agent can tell it from what the provider says.
+
+A pattern never says how the API behaves. If the sentence would be false for another provider's API, it needs a real source.
+
 ## When sources disagree
 
 Write one record with both sources and a `conflict` line naming them and which the record follows. A sandbox observation outweighs a statement; the page about the topic outweighs a general page; the newer dated page outweighs the older.
@@ -60,10 +67,10 @@ A definition that disagrees with the sandbox is different: the SDK is built from
 
 ## The second pass
 
-`guide.mjs sample` puts a random 10% of each records file into `guide-work/sample.jsonl`. For each record, open every source and decide:
+`guide.mjs sample` puts a random 10% of each records file, and at least five records of it (all of a smaller file), into `guide-work/sample.jsonl`. For each record, open every source and decide:
 
 - **confirmed:** the sources state the fact as written, and every field follows from them;
-- **corrected:** the sources state it, but a field is wrong. Give the right value of each field you change, whole;
+- **corrected:** the sources state it, but a field is wrong, or the fact is true and the record cites the wrong source. Give the right value of each field you change, whole;
 - **rejected:** the sources do not state it, or it restates an SDK skill, or it is a rule about one operation.
 
 Write one line per record to `guide-work/review.jsonl`, then run `guide.mjs review`:

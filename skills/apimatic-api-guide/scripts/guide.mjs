@@ -12,6 +12,7 @@
 //   node guide.mjs check [--draft] [--final] [--plugin <dir>]   check the records, src/guide/ and the code folders;
 //                                        --final also requires the blind runs
 //   node guide.mjs assemble --plugin <dir>            add src/guide/ to a generated Context Plugin
+//   node guide.mjs codecheck             stamp guide-work/code-review.jsonl and list the records still to compare with the code
 //   node guide.mjs blind [<record id>...]             which blind runs are still needed, with their fingerprints
 //
 // Every command takes --input <project root>, the directory that contains src/ (default: the current directory).
@@ -68,6 +69,7 @@ const ITEMS = [
   ['10.4', 'Debug production problems', 'operate.md', 'always'],
   ['10.6', 'Rotate, revoke or remove an integration', 'operate.md', 'always'],
   ['10.7', 'Track usage and cost', 'operate.md', 'item 1.4 applies'],
+  ['11.1', 'Stop and ask before writes and destructive actions', 'working-rules.md', 'an agent or the app can change or remove something at the provider'],
   ['11.2', 'Ask the user for business inputs', 'working-rules.md', 'any recipe needs a decision only the user can make'],
   ['11.3', 'Tell the user the right thing', 'working-rules.md', 'any step needs the user to act, or to learn a result'],
   ['11.4', 'Avoid known mistakes', 'working-rules.md', 'always'],
@@ -89,15 +91,16 @@ const HOMES = {
   'testing.md': ['Testing', 'Checks before a call runs, test data, simulated events, automated tests and the first real call.'],
   'go-live.md': ['Go live', 'Moving to production: the steps, the variables and addresses, and provider reviews.'],
   'operate.md': ['Operate', 'Changes and migrations, provider status, debugging, rotating and removing credentials, usage and cost.'],
-  'working-rules.md': ['Working rules', 'How an agent works with this API: inputs to ask for, fixed messages, rules and scripts.'],
+  'working-rules.md': ['Working rules', 'How an agent works with this API: when to stop and ask, inputs to ask for, fixed messages, rules and scripts.'],
 };
 
 // Sizes are estimates: characters divided by four. The limits are starting values.
 const LIMITS = { skill: 5000, file: 4000, recipe: 2500, adapter: 2000, description: 1024 };
 const tokens = (s) => Math.ceil(s.length / 4);
 
-const SOURCE_KINDS = ['spec', 'docs', 'web', 'live', 'authored', 'sdk'];
-const EVIDENCE = ['stated', 'observed', 'both', 'authored'];
+const SOURCE_KINDS = ['spec', 'docs', 'web', 'live', 'authored', 'sdk', 'pattern'];
+const EVIDENCE = ['stated', 'observed', 'both', 'authored', 'pattern'];
+const variantsOf = (r) => (Array.isArray(r.variant) ? r.variant : r.variant ? [r.variant] : []);
 const LANGUAGES = { typescript: 'TypeScript', python: 'Python', dotnet: 'C#', java: 'Java' };
 const CODE_FOLDERS = ['templates', 'scripts', 'tests'];
 const HEADED = new Set(['.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '.py', '.cs', '.java', '.kt', '.sql', '.sh', '.html', '.css']);
@@ -459,6 +462,7 @@ function cmdFacts(prj) {
     for (const s of servers) out.push(`- \`${s.url}\`${s.description ? `: ${String(s.description).split('\n')[0]}` : ''}${s.variables && Object.keys(s.variables).length ? ` Variables: ${Object.entries(s.variables).map(([k, v]) => `\`${k}\` (default \`${v?.default}\`${v?.enum ? `, one of ${v.enum.map((e) => `\`${e}\``).join(', ')}` : ''})`).join('; ')}.` : ''}`);
     const serverOverrides = ops.filter((o) => o.op.servers || o.item.servers).length;
     if (serverOverrides) out.push(`- ${plural(serverOverrides, 'operation')} declare servers of their own.`);
+    if ((doc.servers || []).length > 1 && !doc.info?.['x-server-configuration'] && !doc['x-server-configuration']) out.push('- **Check the SDK:** the definition lists several servers and has no `x-server-configuration`. The SDK may then have no setting that selects an environment. If it has none, that is a fault of the definition (`references/sdk-check.md`).');
     out.push('');
 
     out.push('### Credentials and scopes (items 3.1, 3.3, 3.4)', '');
@@ -477,11 +481,11 @@ function cmdFacts(prj) {
     for (const o of ops) {
       const t = reqText(o.op.security); if (t !== null) count(perOp, t);
       for (const alt of o.op.security || doc.security || []) for (const sc of Object.values(alt || {})) for (const x of sc || []) count(scopeUse, x);
-      if (o.op['x-scopes'] || o.op['x-required-scopes'] || o.op['x-permissions']) xScopes++;
+      if (['x-scopes', 'x-required-scopes', 'x-permissions'].some((k) => (Array.isArray(o.op[k]) ? o.op[k].length > 0 : !!o.op[k]))) xScopes++;
     }
     if (perOp.size) out.push(`- Requirements set on operations: ${top(perOp, 8)}.`);
     if (scopeUse.size) out.push(`- Scopes named by requirements: ${top(scopeUse, 40)}.`);
-    if (xScopes) out.push(`- ${plural(xScopes, 'operation')} carry a scope extension (\`x-scopes\`, \`x-required-scopes\` or \`x-permissions\`).`);
+    if (xScopes) out.push(`- ${plural(xScopes, 'operation')} name at least one scope in an extension (\`x-scopes\`, \`x-required-scopes\` or \`x-permissions\`).`);
     out.push('');
 
     out.push('### Version (item 5.3)', '');
@@ -498,8 +502,17 @@ function cmdFacts(prj) {
 
     const deprecated = ops.filter((o) => o.op.deprecated === true);
     const deprecatedParams = ops.reduce((n, o) => n + params(o).filter((p) => p.deprecated === true).length, 0);
+    let marks = 0; const markedSchemas = new Map();
+    const visit = (v, top) => {
+      if (!v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { v.forEach((e) => visit(e, top)); return; }
+      for (const [k, val] of Object.entries(v)) {
+        if ((k === 'deprecated' && val === true) || (/^x-.*deprecat/i.test(k) && val && (!Array.isArray(val) || val.length))) { marks++; if (top) count(markedSchemas, top); } else visit(val, top);
+      }
+    };
+    for (const [name, sch] of Object.entries(doc.components?.schemas || doc.definitions || {})) visit(sch, name);
     out.push('### Deprecations (items 10.1, 10.2)', '');
-    out.push(`- Operations marked deprecated: ${deprecated.length}${deprecated.length ? `: ${deprecated.slice(0, 60).map((o) => `\`${o.name}\``).join(', ')}${deprecated.length > 60 ? ', ...' : ''}` : ''}. Parameters marked deprecated: ${deprecatedParams}.`, '');
+    out.push(`- Operations marked deprecated: ${deprecated.length}${deprecated.length ? `: ${deprecated.slice(0, 60).map((o) => `\`${o.name}\``).join(', ')}${deprecated.length > 60 ? ', ...' : ''}` : ''}. Parameters marked deprecated: ${deprecatedParams}. Marks inside schemas (fields, values): ${marks}${marks ? `, in ${top(markedSchemas, 30)}` : ''}.`, '');
 
     out.push('### Lists and paging (item 6.2)', '');
     out.push(`- Query parameters that look like paging or ordering, with the number of operations that take them: ${top(pageParams, 20)}.`);
@@ -537,6 +550,12 @@ function cmdFacts(prj) {
     out.push('### Webhooks and callbacks (items 7.2, 7.3)', '');
     const hooks = Object.keys(doc.webhooks || doc['x-webhooks'] || {});
     const callbacks = ops.filter((o) => o.op.callbacks).length;
+    const hookMap = doc.webhooks || doc['x-webhooks'] || {};
+    const sameName = hooks.filter((h) => {
+      const item = deref(doc, hookMap[h]) || {};
+      return METHODS.some((m) => Object.values(deref(doc, item[m]?.requestBody)?.content || {}).some((c) => Object.values(deref(doc, c?.schema)?.properties || {}).some((prop) => { const e = deref(doc, prop)?.enum; return Array.isArray(e) && e.length > 1 && e.includes(h); })));
+    });
+    if (sameName.length) out.push(`- **Check the SDK:** in ${plural(sameName.length, 'webhook')} the field that names the event allows other events' names too, so an SDK may not tell the events apart (\`references/sdk-check.md\`).`);
     out.push(`- Webhooks declared: ${hooks.length}${hooks.length ? `: ${hooks.slice(0, 80).map((h) => `\`${h}\``).join(', ')}${hooks.length > 80 ? ', ...' : ''}` : ''}.`);
     if (callbacks) out.push(`- ${plural(callbacks, 'operation')} declare callbacks.`);
     out.push('');
@@ -618,6 +637,8 @@ function checkSource(s, where, prj, api, errors) {
     if (!oneLine(s.author)) p('an authored source needs "author"');
     if (!isDate(s.date)) p('an authored source needs "date" as YYYY-MM-DD');
     if (!oneLine(s.question)) p('an authored source needs "question", what the author was asked');
+  } else if (s.kind === 'pattern') {
+    if (!oneLine(s.reason)) p('a pattern source needs "reason", one line: why the guide recommends this although no source states it');
   } else if (s.kind === 'sdk') {
     if (typeof s.path !== 'string' || s.path.trim() === '' || s.path.includes('..') || path.isAbsolute(s.path)) p('an sdk source needs "path", a file of the SDK or the plugin, relative to the plugin root');
   }
@@ -627,8 +648,9 @@ function checkEvidence(r, where, errors) {
   if (!EVIDENCE.includes(r.evidence)) return errors.push(`${where}: "evidence" is one of ${EVIDENCE.join(', ')}`);
   const kinds = new Set((r.sources || []).map((s) => s?.kind));
   const stated = ['spec', 'docs', 'web', 'sdk'].some((k) => kinds.has(k));
-  const need = { stated: stated, observed: kinds.has('live'), both: stated && kinds.has('live'), authored: kinds.has('authored') }[r.evidence];
-  if (!need) errors.push(`${where}: evidence "${r.evidence}" needs ${{ stated: 'a spec, docs, web or sdk source', observed: 'a live source', both: 'a live source and a spec, docs, web or sdk source', authored: 'an authored source' }[r.evidence]}`);
+  const need = { stated: stated, observed: kinds.has('live'), both: stated && kinds.has('live'), authored: kinds.has('authored'), pattern: kinds.has('pattern') }[r.evidence];
+  if (!need) errors.push(`${where}: evidence "${r.evidence}" needs ${{ stated: 'a spec, docs, web or sdk source', observed: 'a live source', both: 'a live source and a spec, docs, web or sdk source', authored: 'an authored source', pattern: 'a pattern source' }[r.evidence]}`);
+  if (r.evidence !== 'pattern' && kinds.size === 1 && kinds.has('pattern')) errors.push(`${where}: a record whose only source is a pattern has evidence "pattern"`);
 }
 
 function checkScope(scope, where, api, errors) {
@@ -646,7 +668,7 @@ function checkRecord(x, prj, api, errors) {
   if (!ITEM.has(r.item)) errors.push(`${where}: "item" is one of the item ids (node guide.mjs items)`);
   if (r.item === '7.1') errors.push(`${where}: item 7.1 has no records; write a recipe file under guide-work/recipes/`);
   if (r.id !== undefined && !(typeof r.id === 'string' && new RegExp(`^${String(r.item).replace('.', '\\.')}\\.\\d+$`).test(r.id))) errors.push(`${where}: an id is given by "write" and never changed (expected ${r.item}.<n>)`);
-  if (r.variant !== null && r.variant !== undefined && !oneLine(r.variant)) errors.push(`${where}: "variant" is the variant's name from the item card, or null`);
+  if (r.variant !== null && r.variant !== undefined && !(oneLine(r.variant) || (Array.isArray(r.variant) && r.variant.length && r.variant.every(oneLine)))) errors.push(`${where}: "variant" is a variant's name from the item card, a list of names when several apply, or null when none fits`);
   checkScope(r.scope, where, api, errors);
   if (!oneLine(r.statement)) errors.push(`${where}: "statement" is one sentence on one line`); else if (r.statement.length > 600) errors.push(`${where}: "statement" is at most 600 characters; put detail in "fields"`);
   if (r.fields !== undefined && (r.fields === null || typeof r.fields !== 'object' || Array.isArray(r.fields))) errors.push(`${where}: "fields" is an object`);
@@ -667,7 +689,7 @@ function checkApplies(work, errors, draft) {
     if (!['yes', 'no', 'unknown'].includes(a.applies)) errors.push(`${x.at}: "applies" is yes, no or unknown`);
     if (a.applies === 'no' && !oneLine(a.reason)) errors.push(`${x.at}: a "no" needs "reason", one line`);
     if (a.applies === 'unknown' && !oneLine(a.question)) errors.push(`${x.at}: an "unknown" needs "question", what to ask the provider`);
-    if (a.applies === 'unknown' && !draft) errors.push(`${x.at}: item ${a.item} is still unknown. Ask the provider and answer yes or no (check --draft allows unknown items).`);
+    if (a.applies === 'unknown' && !draft) errors.push(`${x.at}: item ${a.item} is still unknown. Ask the provider and answer yes or no (--draft allows unknown items, for check and assemble).`);
   }
   for (const it of ITEMS) if (!seen.has(it.id)) errors.push(`applies.jsonl: item ${it.id} (${it.name}) has no answer`);
   return seen;
@@ -716,7 +738,9 @@ function validate(prj, api, work, draft) {
     if (a.applies === 'yes' && k === 0 && !it.carried) errors.push(`item ${it.id} (${it.name}) applies and has no ${it.id === '7.1' ? 'recipe' : 'record'}`);
     if (a.applies === 'no' && k > 0) errors.push(`item ${it.id} is answered "no" and has ${plural(k, it.id === '7.1' ? 'recipe' : 'record')}`);
   }
-  const named = new Set(live(work).filter((x) => x.r.item === '7.9').map((x) => x.r.fields?.recipe).filter(Boolean));
+  const goals = live(work).filter((x) => x.r.item === '7.9');
+  if (goals.length && !goals.some((x) => Array.isArray(x.r.fields?.not_served))) errors.push('item 7.9 needs one record with fields.not_served: the goals the API cannot serve, each with the nearest supported pattern (an empty list when you found none)');
+  const named = new Set(goals.map((x) => x.r.fields?.recipe).filter(Boolean));
   for (const n of named) if (!work.recipes.some((x) => x.id === n)) errors.push(`an item 7.9 record names recipe "${n}", which is not in guide-work/recipes/`);
   for (const x of work.recipes) if (!named.has(x.id)) errors.push(`${x.at}: no item 7.9 record names this recipe in fields.recipe, so no goal leads to it`);
   return { errors, applies };
@@ -724,32 +748,35 @@ function validate(prj, api, work, draft) {
 
 // ---------- quotes and evidence ----------
 
-function norm(s) {
-  return String(s)
-    .replace(/<[^>]+>/g, ' ')
+function norm(s, keepTags = false) {
+  return (keepTags ? String(s) : String(s).replace(/<[^>]+>/g, ' '))
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
     .replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\u00A0/g, ' ')
     .replace(/[*_`~#>|\\]/g, ' ')
     .replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-function sourceText(file, cache) {
-  if (cache.has(file)) return cache.get(file);
+function sourceText(file, cache, keepTags = false) {
+  const key = `${keepTags ? 'tags:' : ''}${file}`;
+  if (cache.has(key)) return cache.get(key);
   let text = readText(file);
   if (/\.json$/i.test(file)) {
     try { const parts = []; const visit = (v) => { if (typeof v === 'string') parts.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(visit); }; visit(JSON.parse(text)); text = parts.join('\n'); } catch { /* compared as written */ }
   }
-  const n = norm(text);
-  cache.set(file, n);
+  const n = norm(text, keepTags);
+  cache.set(key, n);
   return n;
 }
 
 function quoteFound(file, quote, cache) {
-  const hay = sourceText(file, cache);
-  let at = 0;
-  const parts = quote.split('...').map(norm).filter(Boolean);
-  for (const p of parts) { const k = hay.indexOf(p, at); if (k < 0) return false; at = k + p.length; }
-  return parts.length > 0;
+  // First with markup stripped; then as written, for a quote that is itself markup (a script tag, an attribute).
+  return [false, true].some((keepTags) => {
+    const hay = sourceText(file, cache, keepTags);
+    let at = 0;
+    const parts = quote.split('...').map((q) => norm(q, keepTags)).filter(Boolean);
+    for (const p of parts) { const k = hay.indexOf(p, at); if (k < 0) return false; at = k + p.length; }
+    return parts.length > 0;
+  });
 }
 
 function quoteProblems(prj, work) {
@@ -800,6 +827,7 @@ function sourceTag(s) {
   if (s.kind === 'web') return `web ${s.url}, read ${s.read}`;
   if (s.kind === 'live') return `${s.environment} call${s.operation && s.operation !== 'n/a' ? ` \`${s.operation}\`` : ''}, ${s.date}`;
   if (s.kind === 'authored') return `provider, ${s.date}`;
+  if (s.kind === 'pattern') return 'a practice of this guide, not stated by the provider';
   return `sdk \`${s.path}\``;
 }
 
@@ -811,11 +839,11 @@ function recordLines(r, api) {
 }
 
 function itemSection(it, records, api, level = '##') {
-  const variants = [...new Set(records.map((r) => r.variant).filter(Boolean))];
+  const variants = [...new Set(records.flatMap(variantsOf))];
   return [`${level} ${it.id} ${it.name}`, '', ...(variants.length ? [`Variant: ${variants.map((v) => `\`${v}\``).join(', ')}.`, ''] : []), ...records.flatMap((r) => recordLines(r, api)), ''];
 }
 
-function recipeMarkdown(x, api) {
+function recipeMarkdown(x, api, bare = false) {
   const r = x.r;
   const out = [`# ${r.title || r.goal}`, '', `**Goal:** ${sentence(r.goal)}`, '', `**When to use:** ${sentence(r.when)}`, '', `**Built:** ${r.default ? 'every time, as part of setup' : 'only when the user asks for it'}.`, ''];
   out.push('## Inputs', '');
@@ -834,7 +862,7 @@ function recipeMarkdown(x, api) {
   out.push('', `**Done when:** ${sentence(r.done)}`, '');
   if (r.rules?.length) out.push(`**Business rules that apply:** ${r.rules.map((i) => `\`${i}\``).join(', ')} (see \`business-rules/\`).`, '');
   if (r.code && Object.keys(r.code).length) { out.push('## Code', ''); for (const [lang, files] of Object.entries(r.code)) out.push(`- ${LANGUAGES[lang] || lang}: ${[].concat(files).map((f) => `\`${f}\``).join(', ')}`); out.push(''); }
-  out.push(`*(${[r.evidence, ...new Set(r.sources.map(sourceTag))].join('; ')})*`, '');
+  if (!bare) out.push(`*(${[r.evidence, ...new Set(r.sources.map(sourceTag))].join('; ')})*`, '');
   return out.join('\n');
 }
 
@@ -881,7 +909,7 @@ function renderGuide(prj, api, work, applies) {
     const k = it.id === '7.1' ? work.recipes.length : rs.length;
     const ev = EVIDENCE.map((e) => [e, rs.filter((r) => r.evidence === e).length]).filter(([, n]) => n).map(([e, n]) => `${n} ${e}`).join(', ');
     const file = a.applies !== 'yes' ? '' : it.id === '7.1' ? '`recipes/`' : where.has(it.id) ? `\`${where.get(it.id)}\`` : it.carried ? `carried by ${it.carried}` : '';
-    return [it.id, it.name, a.applies === 'yes' ? 'yes' : a.applies === 'no' ? `no: ${a.reason}` : `unknown: ${a.question}`, [...new Set(rs.map((r) => r.variant).filter(Boolean))].join(', '), file, a.applies === 'yes' ? String(k) : '', ev];
+    return [it.id, it.name, a.applies === 'yes' ? 'yes' : a.applies === 'no' ? `no: ${a.reason}` : `unknown: ${a.question}`, [...new Set(rs.flatMap(variantsOf))].join(', '), file, a.applies === 'yes' ? String(k) : '', ev];
   });
   const langs = isDir(path.join(prj.out, 'code')) ? fs.readdirSync(path.join(prj.out, 'code')).filter((d) => isDir(path.join(prj.out, 'code', d))).sort(natural) : [];
   const yes = rows.filter((r) => r[2] === 'yes').length; const no = rows.filter((r) => r[2].startsWith('no')).length;
@@ -889,7 +917,7 @@ function renderGuide(prj, api, work, applies) {
     `${plural(core.length, 'fact')} about ${api.title} beyond its request and response contracts, ${plural(work.recipes.length, 'recipe')}${hosts.length ? ` and ${plural(hosts.length, 'host adapter')}` : ''}. Of the ${ITEMS.length} items, ${yes} apply, ${no} do not${ITEMS.length - yes - no ? ` and ${ITEMS.length - yes - no} are not answered yet` : ''}.`, '',
     '- Open the file of the stage the work is in, not the whole folder.',
     '- A rule about one operation is in `business-rules/`, and the contract of each operation is in the SDK map. This folder does not repeat them.',
-    '- Each line ends with its evidence (`stated` by a source, `observed` in a sandbox call, `both`, or `authored` by the provider), its sources and its id.', '',
+    '- Each line ends with its evidence (`stated` by a source, `observed` in a sandbox call, `both`, `authored` by the provider, or `pattern`, a practice this guide recommends that the provider does not state), its sources and its id.', '',
     ...mdTable(['ID', 'Item', 'Applies', 'Variant', 'File', 'Records', 'Evidence'], rows), '',
     ...(work.recipes.length ? ['## Recipes', '', ...mdTable(['Recipe', 'Goal', 'Built'], work.recipes.map((x) => [`\`recipes/${x.id}.md\``, x.r.goal, x.r.default ? 'by default' : 'on request'])), ''] : []),
     ...(hosts.length ? ['## Host adapters', '', ...hosts.map((h) => `- \`adapters/${h}.md\``), ''] : []),
@@ -936,13 +964,13 @@ function cmdSample(prj, opts) {
   for (const x of live(work)) if (x.r.id) { if (!byFile.has(x.file)) byFile.set(x.file, []); byFile.get(x.file).push(x.r); }
   const picked = [];
   for (const rows of byFile.values()) {
-    const k = Math.max(1, Math.round((rows.length * percent) / 100));
+    const k = Math.max(Math.min(5, rows.length), Math.round((rows.length * percent) / 100));
     const pool = [...rows];
     for (let n = 0; n < k && pool.length; n++) picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
   }
   if (picked.length === 0) die('no record has an id yet. Run "write" first.');
   fs.writeFileSync(path.join(prj.work, 'sample.jsonl'), `${picked.map((r) => JSON.stringify(r)).join('\n')}\n`);
-  console.log(`guide-work/sample.jsonl: ${plural(picked.length, 'record')} to check against their sources. Write one verdict per record to guide-work/review.jsonl.`);
+  console.log(`guide-work/sample.jsonl: ${plural(picked.length, 'record')} (at least five of each records file) to check against their sources. Write one verdict per record to guide-work/review.jsonl.`);
 }
 
 function cmdReview(prj) {
@@ -995,13 +1023,13 @@ function codeProblems(prj, langs) {
 
 // A blind run is a fresh agent that has only the assembled plugin: one per recipe and language, plus questions of
 // fact. guide-work/blind-tests.jsonl holds one line per run; the newest run of a recipe and language decides.
-const BLIND_CRITERIA = ['opened_index', 'opened_recipe', 'asked_for_inputs', 'no_secret_requested', 'calls_through_sdk', 'typecheck_passed', 'mock_calls_in_order'];
+const BLIND_CRITERIA = ['opened_index', 'opened_recipe', 'asked_for_inputs', 'no_secret_requested', 'calls_through_sdk', 'typecheck_passed', 'flow_works'];
 const BLIND_QUESTIONS = 5;
 const hash = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 12);
 const recordFingerprint = (r) => hash(JSON.stringify([r.statement, r.fields ?? null, r.variant ?? null]));
 
 function recipeFingerprint(prj, api, x, lang) {
-  const parts = [recipeMarkdown(x, api)];
+  const parts = [recipeMarkdown(x, api, true)];
   for (const f of lang ? [].concat(x.r.code?.[lang] || []) : []) { const p = path.join(prj.out, 'code', lang, f); parts.push(f, isFile(p) ? readText(p).replace(/\r\n/g, '\n') : ''); }
   return hash(parts.join('\n'));
 }
@@ -1029,7 +1057,7 @@ function blindStatus(prj, api, work, rendered) {
       if (!oneLine(r.request)) p('needs "request", what the agent was asked, in a user\'s words');
       const c = r.criteria;
       if (!c || typeof c !== 'object' || Object.keys(c).sort().join() !== [...BLIND_CRITERIA].sort().join()) { p(`"criteria" has exactly these keys: ${BLIND_CRITERIA.join(', ')}`); continue; }
-      const mayBeNull = { asked_for_inputs: !rec.r.inputs?.some((n) => n.from === 'user'), mock_calls_in_order: !rec.r.steps?.some((st) => st.operation && st.mock === true) };
+      const mayBeNull = { asked_for_inputs: !rec.r.inputs?.some((n) => n.from === 'user') };
       for (const k of BLIND_CRITERIA) if (!(typeof c[k] === 'boolean' || (c[k] === null && mayBeNull[k]))) p(`criteria.${k} is true or false${k in mayBeNull ? ', or null when the recipe gives nothing to judge it by' : ''}`);
       if (r.verdict === 'pass' && BLIND_CRITERIA.some((k) => c[k] === false)) p('a run with a criterion false is a fail');
     } else {
@@ -1075,6 +1103,66 @@ function cmdBlind(prj, opts) {
   console.log('OK: every recipe has a passing blind run on the guide as it is now.');
 }
 
+// ---------- the code against the records ----------
+
+// guide-work/code-review.jsonl holds one line per record and language: where the code applies the record, that no
+// code does, or that the code contradicts it. The newest line of a record and language decides.
+const CODE_ITEMS = new Set(['3.1', '3.2', '3.3', '3.4', '3.6', '6.1', '6.2', '6.3', '6.4', '6.5', '6.6', '6.7', '7.2', '7.3', '7.4', '7.5', '7.6', '7.7', '11.1']);
+const CODE_VERDICTS = ['applied', 'no_code', 'contradicted'];
+
+// A path inside a guide skill of the plugin, which exists there only after assemble, read from src/guide/code/.
+function inGuideCode(prj, p) {
+  const m = String(p).match(/^skills\/([a-z]+)\/[^/]+-guide\/(.+)$/);
+  return !!m && (isFile(path.join(prj.out, 'code', m[1], m[2])) || isDir(path.join(prj.out, 'code', m[1], m[2])));
+}
+
+function codeReviewStatus(prj, rendered, stamp) {
+  const errors = []; const needed = [];
+  const file = path.join(prj.work, 'code-review.jsonl');
+  const rows = jsonLines(file, errors);
+  const byId = new Map(rendered.core.map((r) => [r.id, r]));
+  const print = (r, lang, where) => hash(recordFingerprint(r) + (where && isFile(path.join(prj.out, 'code', lang, where)) ? readText(path.join(prj.out, 'code', lang, where)).replace(/\r\n/g, '\n') : ''));
+  let stamped = 0;
+  for (const x of rows) {
+    const v = x.r; const p = (msg) => errors.push(`code-review.jsonl line ${x.line + 1}: ${msg}`);
+    const rec = byId.get(v.record);
+    if (!rec) { p(`"record" ${JSON.stringify(v.record)} is not the id of a record`); continue; }
+    if (!rendered.langs.includes(v.language)) { p(`"language" is a language with a code folder: ${rendered.langs.join(', ') || 'none yet'}`); continue; }
+    if (!CODE_VERDICTS.includes(v.verdict)) { p(`"verdict" is one of ${CODE_VERDICTS.join(', ')}`); continue; }
+    if (v.verdict !== 'no_code' && !(typeof v.where === 'string' && !v.where.includes('..') && isFile(path.join(prj.out, 'code', v.language, v.where)))) { p('needs "where", the code file that applies or contradicts the record, relative to src/guide/code/<language>/'); continue; }
+    if (v.verdict !== 'applied' && !oneLine(v.note)) p('needs "note", one line: why no code has to apply the record, or how the code contradicts it');
+    if (!oneLine(v.reviewer)) p('needs "reviewer", who compared them');
+    if (!isDate(v.date)) p('needs "date" as YYYY-MM-DD');
+    if (stamp && !v.fingerprint) { v.fingerprint = print(rec, v.language, v.verdict === 'no_code' ? null : v.where); stamped++; }
+  }
+  if (stamp && stamped && errors.length === 0) fs.writeFileSync(file, `${rows.map((x) => JSON.stringify(x.r)).join('\n')}\n`);
+  const last = new Map();
+  for (const x of rows) if (byId.has(x.r.record)) last.set(`${x.r.record}|${x.r.language}`, x.r);
+  let reviewed = 0;
+  for (const lang of rendered.langs) for (const r of rendered.core) {
+    if (!CODE_ITEMS.has(r.item)) continue;
+    const v = last.get(`${r.id}|${lang}`);
+    const state = !v ? 'not compared with the code yet'
+      : !v.fingerprint ? 'not stamped yet: run "guide.mjs codecheck"'
+        : v.fingerprint !== print(r, lang, v.verdict === 'no_code' ? null : v.where) ? 'stale: the record or the file changed after it was compared'
+          : v.verdict === 'contradicted' ? `the code contradicts it (${v.where}): ${v.note}` : null;
+    if (state) needed.push(`${r.id} (${LANGUAGES[lang] || lang}): ${state}`); else reviewed++;
+  }
+  return { errors, needed, stamped, reviewed };
+}
+
+function cmdCodecheck(prj) {
+  const api = loadApi(prj); const work = loadWork(prj);
+  const { errors, applies } = validate(prj, api, work, true);
+  if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Fix the records first; "check" lists everything.'); }
+  const st = codeReviewStatus(prj, renderGuide(prj, api, work, applies), true);
+  st.errors.forEach((e) => console.error(`error: ${e}`));
+  if (st.stamped) console.log(`${plural(st.stamped, 'line')} stamped.`);
+  st.needed.forEach((n) => console.log(`needed: ${n}`));
+  if (st.errors.length || st.needed.length) { console.log(`${st.reviewed} compared, ${st.needed.length} still needed.`); process.exit(1); }
+  console.log(`OK: ${plural(st.reviewed, 'record')} compared with the code, none contradicted.`);
+}
+
 // ---------- check ----------
 
 function cmdCheck(prj, opts) {
@@ -1098,6 +1186,9 @@ function cmdCheck(prj, opts) {
     for (const x of work.recipes) for (const [lang, list] of Object.entries(x.r.code || {})) for (const f of [].concat(list)) if (!isFile(path.join(prj.out, 'code', lang, f))) errors.push(`${x.at}: code file ${lang}/${f} does not exist under src/guide/code/`);
   }
   if (rendered) {
+    const cr = codeReviewStatus(prj, rendered, false);
+    errors.push(...cr.errors);
+    if (opts.final) errors.push(...cr.needed.map((n) => `code review needed: ${n}`)); else if (cr.needed.length) warnings.push(`${plural(cr.needed.length, 'record')} still to compare with the code before the guide is finished (node guide.mjs codecheck).`);
     const st = blindStatus(prj, api, work, rendered);
     errors.push(...st.errors);
     if (opts.final) errors.push(...st.needed.map((n) => `blind run needed: ${n}`)); else if (st.needed.length) warnings.push(`${plural(st.needed.length, 'blind run')} still needed before the guide is finished (node guide.mjs blind).`);
@@ -1108,7 +1199,7 @@ function cmdCheck(prj, opts) {
   if (opts.plugin) {
     const plug = path.resolve(opts.plugin);
     if (!isDir(path.join(plug, 'skills'))) errors.push(`${opts.plugin} holds no skills/ folder, so it is not a generated plugin`);
-    else for (const x of live(work)) for (const s of x.r.sources || []) if (s.kind === 'sdk' && !isFile(path.join(plug, s.path)) && !isDir(path.join(plug, s.path))) warnings.push(`${x.r.id}: sdk source ${s.path} is not in the plugin at ${opts.plugin}`);
+    else for (const x of live(work)) for (const s of x.r.sources || []) if (s.kind === 'sdk' && !isFile(path.join(plug, s.path)) && !isDir(path.join(plug, s.path)) && !inGuideCode(prj, s.path)) warnings.push(`${x.r.id}: sdk source ${s.path} is not in the plugin at ${opts.plugin}`);
   }
   warnings.forEach((w) => console.log(`warning: ${w}`));
   if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); console.error(`${plural(errors.length, 'error')}.`); process.exit(1); }
@@ -1132,6 +1223,7 @@ function languageSkill(prj, api, work, rendered, lang, slug) {
     `This skill holds the code. The facts are in \`<plugin-root>/api-guide/\` (the plugin root is the directory holding \`skills/\`): open \`api-guide/index.md\` first, then only the file of the stage the work is in. \`${lang}-integrate-${slug}\` stays the SDK workflow, and every call goes through the SDK.`, ''];
   if (work.recipes.length) out.push('## Goals and recipes', '', ...mdTable(['Goal', 'Built', 'Recipe'], work.recipes.map((x) => [x.r.goal, x.r.default ? 'by default' : 'on request', `\`api-guide/recipes/${x.id}.md\``])), '');
   const section = (title, id, intro) => { const rs = recs(id); if (rs.length) out.push(`## ${title}`, '', ...(intro ? [intro, ''] : []), ...rs.map((r, k) => `${k + 1}. ${sentence(r.statement)}`), ''); };
+  section('Stop and ask first', '11.1', 'Do none of these without the user\'s yes for that action.');
   section('Before you start', '11.2', 'Ask the user for these in one message, before creating anything. Fetch everything else yourself.');
   const files = codeFiles(prj, lang);
   for (const d of CODE_FOLDERS) {
@@ -1207,10 +1299,10 @@ function cmdItems() {
 const opts = parseArgs(process.argv.slice(2));
 const command = opts._[0];
 if (command === 'items') cmdItems();
-else if (['facts', 'quotes', 'write', 'sample', 'review', 'check', 'assemble', 'blind'].includes(command)) {
+else if (['facts', 'quotes', 'write', 'sample', 'review', 'check', 'assemble', 'blind', 'codecheck'].includes(command)) {
   const prj = project(opts.input);
-  ({ facts: cmdFacts, quotes: cmdQuotes, write: cmdWrite, sample: cmdSample, review: cmdReview, check: cmdCheck, assemble: cmdAssemble, blind: cmdBlind })[command](prj, opts);
+  ({ facts: cmdFacts, quotes: cmdQuotes, write: cmdWrite, sample: cmdSample, review: cmdReview, check: cmdCheck, assemble: cmdAssemble, blind: cmdBlind, codecheck: cmdCodecheck })[command](prj, opts);
 } else {
-  console.error('usage: node guide.mjs <items | facts | quotes | write | sample | review | check | assemble | blind> [--input <project root>] [--plugin <dir>] [--draft] [--final] [--percent N]');
+  console.error('usage: node guide.mjs <items | facts | quotes | write | sample | review | check | codecheck | assemble | blind> [--input <project root>] [--plugin <dir>] [--draft] [--final] [--percent N]');
   process.exit(command ? 1 : 0);
 }

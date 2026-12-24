@@ -12,6 +12,7 @@ A fact here is not a record: write the record, with a `spec` source and an exact
 
 - `https://sandbox.api.example-billing.test`: Sandbox. Test keys only; no money moves.
 - `https://api.example-billing.test`: Production.
+- **Check the SDK:** the definition lists several servers and has no `x-server-configuration`. The SDK may then have no setting that selects an environment. If it has none, that is a fault of the definition (`references/sdk-check.md`).
 
 ### Credentials and scopes (items 3.1, 3.3, 3.4)
 
@@ -24,7 +25,7 @@ A fact here is not a record: write the record, with a `spec` source and an exact
 
 ### Deprecations (items 10.1, 10.2)
 
-- Operations marked deprecated: 0. Parameters marked deprecated: 0.
+- Operations marked deprecated: 0. Parameters marked deprecated: 0. Marks inside schemas (fields, values): 0.
 
 ### Lists and paging (item 6.2)
 

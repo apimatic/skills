@@ -21,9 +21,9 @@ The plugin APIMatic generates (the base plugin) carries the SDK, its skills and,
 
 - Node.js 24 or later (for `scripts/guide.mjs`; it has no dependencies)
 - An APIMatic project: a directory that contains `src/`, with the API definition in `src/spec/` and the docs, if any, in `src/content/`
-- The APIMatic CLI v2, signed in (`apimatic auth login`)
+- The APIMatic CLI 2.8.0 or later, signed in (`apimatic auth login`). `apimatic mock --help` must work: the recipe tests use the mock server
 - The generated plugin of this project, by default in `plugin/`. If there is none, generate it first (`apimatic plugin generate`, in the `apimatic-portal` skill): the code is checked against the SDK it bundles
-- Recommended first: the business rules (`apimatic-business-rules`), so recipes can name the rules of their operations
+- The business rules first (`apimatic-business-rules`), unless the user declines. A rule the API enforces belongs there, also when it spans several operations. Without them a recipe misses what its calls refuse, and for an API that moves money the report says the guide is incomplete
 - Optional: a sandbox credential in an environment variable, and a person who can answer for the provider. Without them the guide holds only what sources state, and the report says so
 
 `<skill-dir>` below is the directory holding this `SKILL.md`. Run every command from the project root (the directory that *contains* `src/`).
@@ -47,6 +47,8 @@ guide-work/                  your working files: outside src/, never uploaded or
   records/<name>.jsonl       one record per fact, with its sources
   recipes/<nn>-<goal>.json   one recipe per goal
   web/, live/                saved pages and sandbox evidence the records point to
+  spec-fixes.md              faults of the definition and the changes made for them
+  code-review.jsonl          one line per record and language: where the code applies it
   blind-tests.jsonl          one line per blind run; transcripts in blind-tests/
   questions.md               what to ask the provider
 plugin/                      the generated plugin; `guide.mjs assemble` adds api-guide/ and the guide skills
@@ -57,14 +59,16 @@ The records are the source of `src/guide/`; the next run builds on them. Keep `g
 
 ## Red Flags — STOP and re-read the relevant section
 
-- About to write a fact from what you know about this API or one like it → every record names a source (`references/sources.md`). If no source states it, it is a question for the provider
+- About to write a fact from what you know about this API or one like it → every record names a source (`references/sources.md`). If no source states it, it is a question for the provider, or a practice of this guide marked as a `pattern`
 - About to use a forum, a blog, another company's page, or a host's private instructions → only the definition, the SDK, the docs, the provider's own public sites, the sandbox and the provider's answers
 - About to record what one operation enforces, or to repeat an SDK skill or the SDK map → that is a business rule or already in the plugin; leave it there
 - About to compare this API with another provider's → do not
 - About to call production, write in the sandbox without saying what you create, or ask for a key's value → sandbox only, read first, credentials by variable name only
 - About to put a key, a token, an account id or personal data in a record, an evidence file or a code file → replace it; everything in `src/guide/` is published
 - About to write a raw HTTP call or your own request or response type in a code file → every call goes through the SDK and its models
-- About to note a fault of the definition and move on, or to write code around it → fix the definition and regenerate the SDK (*When the definition is wrong*)
+- About to collect facts or write code on an SDK you have not tested against real responses and events → Step 3 first
+- About to note a fault of the definition and move on, or to write code around it → fix the definition and regenerate the SDK (`references/sdk-check.md`)
+- About to call the code finished because it type-checks and its tests pass → compare it with the records (Step 10)
 - About to say where the app's files go or in which order to build it → the guide gives facts, recipes and code; the project decides its structure
 - About to edit a `.md` file in `src/guide/`, or to give or change an id → change the records, then run `guide.mjs write`
 - About to leave an item out → answer every item in `applies.jsonl`: yes, no with the reason, or unknown with the question
@@ -81,7 +85,7 @@ The records are the source of `src/guide/`; the next run builds on them. Keep `g
 
 ### Step 1: Look at the project and agree the scope
 
-1. Find the project root and the generated plugin. The plugin's languages are the folders under `plugin/skills/` (`typescript`, `python`, `dotnet`, `java`). With no plugin, generate it first.
+1. Find the project root and the generated plugin. The plugin's languages are the folders under `plugin/skills/` (`typescript`, `python`, `dotnet`, `java`). With no plugin, generate it first. Read the names you will need from the plugin itself: the SDK's package and client, and the `<api>` in its skill names. They may differ from the plugin's display name.
 2. If `guide-work/records/` exists, this is a re-run: go to *Running it again*.
 3. If `src/guide/` holds files and `guide-work/` does not exist, someone wrote a guide another way: `write` would replace it. Ask the user before going on.
 4. Ask the user once, in one message:
@@ -90,13 +94,18 @@ The records are the source of `src/guide/`; the next run builds on them. Keep `g
    - whether a sandbox credential is available, and the name of the environment variable that holds it;
    - who answers questions for the provider;
    - the goals their users most want, if they already know.
-5. Write the answers to `guide-work/plan.md`.
+5. If a sandbox variable was named, check that your shell can see it, without printing it: `node -e "process.exit(process.env.<NAME> ? 0 : 1)"`. If it cannot, give the user the command for their shell and wait. Never accept the value in the chat.
+6. Write the answers to `guide-work/plan.md`.
 
 ### Step 2: Read what the definition states
 
 Run `node <skill-dir>/scripts/guide.mjs facts` and read `guide-work/spec-facts.md` whole. If it reports a YAML file it cannot read, tell the user, and with their agreement convert that file to OpenAPI JSON (`apimatic api transform --format oas3 --file <the file> --destination <a folder>`) and put the JSON in `src/spec/` in its place.
 
-### Step 3: Answer every item
+### Step 3: Check the SDK before you rely on it
+
+Follow `references/sdk-check.md`. Pass every webhook example of the definition through the SDK's event parser, and check that the SDK can select each environment. With a sandbox credential, call every read operation once through the SDK and pass the account's past events through its parser. Each answer or event the SDK cannot read is a fault of the definition: fix it as that file says, and regenerate, before you collect a single fact.
+
+### Step 4: Answer every item
 
 Run `node <skill-dir>/scripts/guide.mjs items`. For each item, read its card and answer in `guide-work/applies.jsonl` (`references/records.md`):
 
@@ -106,11 +115,11 @@ Run `node <skill-dir>/scripts/guide.mjs items`. For each item, read its card and
 | 5.1 to 5.5, 6.1 to 6.7 | `references/items-calls-responses.md` |
 | 7.1 to 7.9 | `references/items-flows.md` |
 | 8.1 to 8.4, 9.1 to 9.3, 10.1 to 10.7 | `references/items-test-operate.md` |
-| 11.2 to 11.7, 12.6 | `references/items-working.md` |
+| 11.1 to 11.7, 12.6 | `references/items-working.md` |
 
-Decide from the facts and the docs. Where they do not settle it, answer `unknown` with the question, and add the question to `guide-work/questions.md`.
+Decide from the facts and the docs. Where they do not settle it, answer `unknown` with the question, and add the question to `guide-work/questions.md`. Some lines of a card can only be finished later: the permissions of each recipe in Step 6, the variables the code reads in Step 7.
 
-### Step 4: Collect the facts
+### Step 5: Collect the facts
 
 Each card file is one group. A group reads its card file, `references/records.md` and `references/sources.md`, then writes a record for every fact of every item that applies, to `guide-work/records/<group>.jsonl`.
 
@@ -119,47 +128,53 @@ Each card file is one group. A group reads its card file, `references/records.md
 
 Then put `guide-work/questions.md` to the person who answers for the provider, once, and turn each answer into an `authored` record or a changed answer in `applies.jsonl`.
 
-### Step 5: Write the recipes
+### Step 6: Write the recipes
 
 Follow `references/recipes-and-code.md`: take the flows the project and the provider's site already describe, generate the rest from the goals the user keeps, and prove each one in the sandbox or with the provider. One file per goal in `guide-work/recipes/`, and one item 7.9 record per goal that names it.
 
-### Step 6: Write and check the code
+### Step 7: Write and check the code
 
 For each language in the plan, write `src/guide/code/<language>/` as `references/recipes-and-code.md` says: the templates each recipe needs, the scripts (`inspect` first), and one test file per recipe. Type-check all of it against the SDK, run the tests, and run each recipe in the sandbox when there is a credential. Name each recipe's files in its `code`.
 
-### Step 7: Write the adapters
+### Step 8: Write the adapters
 
 Follow `references/adapters.md`: for each host in the plan, read its public docs and write a record with `scope` `["host:<name>"]` wherever the host changes an answer.
 
-### Step 8: Check the quotes, write, and check again
+### Step 9: Check the quotes, write, and check again
 
 1. Run `node <skill-dir>/scripts/guide.mjs quotes`. Fix every error: copy the quote again, exactly, from its file or snapshot, or remove the record if the source does not state it.
 2. Run `node <skill-dir>/scripts/guide.mjs write`. It gives every new record its id and writes `src/guide/`. Read its size warnings: a part over its limit is split by item for you; a recipe or an adapter over its limit you shorten.
 3. The second pass: run `guide.mjs sample`, check each sampled record against its sources as `references/sources.md` says (a subagent that wrote none of the records, if you can start one), write the verdicts to `guide-work/review.jsonl`, run `guide.mjs review`, then `quotes` and `write` again.
-4. Run `node <skill-dir>/scripts/guide.mjs check --plugin plugin` and fix every error until it prints `OK`. Use `--draft` only while questions to the provider are still open.
+4. Run `node <skill-dir>/scripts/guide.mjs check --plugin plugin` and fix every error until it prints `OK`. Use `--draft`, on `check` and on `assemble`, only while questions to the provider are still open: the steps below can go on meanwhile, and `check --final` refuses an open question.
 
-### Step 9: Add the guide to the plugin
+### Step 10: Compare the code with the records
+
+Code that type-checks and passes its tests can still do something else than the guide says. Follow *The code against the records* in `references/recipes-and-code.md`: an agent that wrote neither the records nor the code goes through every record the code should apply, for each language, and writes to `guide-work/code-review.jsonl` where the code applies it, that no code has to, or that the code contradicts it. Fix every contradiction in the code or in the record, then run `node <skill-dir>/scripts/guide.mjs codecheck` until it prints `OK`.
+
+### Step 11: Add the guide to the plugin
 
 Run `node <skill-dir>/scripts/guide.mjs assemble --plugin plugin`. It copies `src/guide/` (without `code/`) to `plugin/api-guide/`, writes `plugin/skills/<language>/<language>-<api>-guide/` with the code and a `SKILL.md` built from the records, and adds an "API guide" row to the plugin's index skill.
 
 APIMatic does not copy `src/guide/` into the plugin by itself. `apimatic plugin generate --force` replaces the plugin folder, so run `assemble` again after every generation.
 
-### Step 10: Blind runs
+### Step 12: Blind runs
 
 Follow `references/blind-tests.md`. Run `node <skill-dir>/scripts/guide.mjs blind` to see what is needed, then:
 
 1. For every recipe, in every language that has code, give a fresh agent that has only the installed plugin the recipe's goal in a user's words. Save the transcript, judge the seven criteria, and add the run to `guide-work/blind-tests.jsonl`.
 2. Ask a fresh agent questions of fact about records in at least five parts of the guide, and add each one.
-3. Trace every failure to the record, recipe or code that misled the agent, fix it there, run Steps 8 and 9 again, and make the run again with a new agent.
-4. Run `node <skill-dir>/scripts/guide.mjs check --final --plugin plugin` until it prints `OK`. It refuses the guide while any recipe lacks a passing run on the recipe as it is now.
+3. Trace every failure to the record, recipe or code that misled the agent, fix it there, run Steps 9 to 11 again, and make the run again with a new agent. Read each passing transcript too, for what the agent looked for and did not find, and add it.
+4. Run `node <skill-dir>/scripts/guide.mjs check --final --plugin plugin` until it prints `OK`. It refuses the guide while a question to the provider is open, a record is not compared with the code, or a recipe lacks a passing run on the recipe as it is now.
 
-### Step 11: Report
+### Step 13: Report
 
 Tell the user, briefly:
 
 - how many items apply, do not apply and are still unknown; how many records, recipes and adapters; which languages have code;
 - the evidence: how many records are stated, observed, both and authored, and which recipes ran in the sandbox;
+- the SDK check: how many read operations and past events the SDK could read, and which operations could not be called;
 - the second pass: how many records were checked, confirmed, corrected and rejected;
+- the code review: how many records the code applies, how many need no code, and what was contradicted and fixed;
 - the blind runs: how many were made per recipe, what failed first and what was changed, and which questions of fact passed;
 - what was not tested, in one line: without a sandbox credential nothing was observed, and web pages were read on the dates the records give;
 - conflicts between sources, the fixes made to the definition and any fault left unfixed (`guide-work/spec-fixes.md`), and sandbox objects left behind;
@@ -168,30 +183,26 @@ Tell the user, briefly:
 
 ## When the definition is wrong
 
-A sandbox call can contradict the definition: a field comes back null that it declares non-nullable, a status arrives that it does not declare, a parameter it marks optional is refused. The SDK is generated from the definition, so it is wrong in the same place, and no fact or code in the guide can make it work. The fault is fixed in the definition; an agent that uses the plugin never meets it.
-
-1. Save the evidence under `guide-work/live/`, and add the fault to `guide-work/spec-fixes.md`: the place in the definition, what it says, what the sandbox showed, and the smallest change that makes them agree.
-2. At the end of the step you are in, show the user the list once and ask whether to make the changes in `src/spec/`. Change only what a sandbox call or the provider's own docs show; never tidy the definition otherwise.
-3. With a yes: make the changes, run `apimatic api validate`, then `apimatic plugin generate --force` so the plugin's SDK follows, and `guide.mjs facts`. Run `guide.mjs quotes` (a `spec` quote may have moved), type-check and test the code again, and run `assemble` again at Step 9. If the SDK is also published as a package, tell the user it must be published again; do not publish it yourself.
-4. With a no: leave out the recipe step or the code the fault breaks, keep the entry in `spec-fixes.md` marked as declined, and name it in the report.
+Any step can show that the definition disagrees with the API: a sandbox call, the definition's own example, or the provider's docs. The SDK is wrong in the same place, so no fact or code in the guide can make it work. Stop writing around it and follow *When the definition is wrong* in `references/sdk-check.md`: log the fault in `guide-work/spec-fixes.md`, fix `src/spec/` with the user's agreement, regenerate the plugin, and run the failed check again.
 
 ## Running it again
 
 When the definition, the docs, the provider's site or the SDK change, or the user asks to update the guide, do Step 1 first (it sends you here), then:
 
-1. Run `guide.mjs facts` and compare the new `spec-facts.md` with what the records say.
+1. Run `guide.mjs facts` and compare the new `spec-facts.md` with what the records say. Do Step 3 again when the definition or the SDK changed.
 2. Fetch every `web` source again and replace its snapshot.
 3. Run `guide.mjs quotes`. Each error names a record whose quote is gone. Read the source again and fix the record (its id stays), or remove it: replace its line with `{"id": "<its id>", "removed": "<why>"}`.
-4. Revisit the answers in `applies.jsonl` that the changes touch, and add records and recipes for what is new, as in Steps 3 to 7.
+4. Revisit the answers in `applies.jsonl` that the changes touch, and add records and recipes for what is new, as in Steps 4 to 8.
 5. Type-check and test the code again against the current SDK.
-6. Then Steps 8 to 11. `guide.mjs blind` shows which blind runs the changes made stale. New records take the next free number; ids never change.
+6. Then Steps 9 to 13. `guide.mjs codecheck` and `guide.mjs blind` show what the changes made stale. New records take the next free number; ids never change.
 
 ## References
 
 - `references/items-choose-access.md`, `references/items-calls-responses.md`, `references/items-flows.md`, `references/items-test-operate.md`, `references/items-working.md`: the item cards
 - `references/records.md`: the answer per item, the record, the recipe file, what `write` makes, and the size limits
+- `references/sdk-check.md`: testing the SDK against examples and real responses, and fixing the definition when it is wrong
 - `references/sources.md`: where facts may come from, the sandbox rules, conflicts, and the second pass
-- `references/recipes-and-code.md`: finding or generating recipes, the code folders, checking code, tests against the mock server
+- `references/recipes-and-code.md`: finding or generating recipes, the code folders, checking code, what the mock server can and cannot show, and comparing the code with the records
 - `references/adapters.md`: the hosts, what an adapter states, and where its facts come from
 - `references/blind-tests.md`: what a blind run is, the criteria, questions of fact, and what to do when a run fails
-- `scripts/guide.mjs`: `items`, `facts`, `quotes`, `write`, `sample`, `review`, `check`, `assemble` and `blind`
+- `scripts/guide.mjs`: `items`, `facts`, `quotes`, `write`, `sample`, `review`, `check`, `codecheck`, `assemble` and `blind`

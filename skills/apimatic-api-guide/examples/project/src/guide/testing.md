@@ -6,7 +6,7 @@ Checks before a call runs, test data, simulated events, automated tests and the 
 
 Variant: `type-check, then the mock server`.
 
-- Type-check with the project's compiler, then run the recipe test against the mock server, before any call to the sandbox. *(authored; provider, 2026-12-24; `5.4.1`)*
+- Type-check with the project's compiler, then run the recipe test against the mock server, before any call to the sandbox. *(pattern; a practice of this guide, not stated by the provider; `5.4.1`)*
 
 ## 8.1 Use valid test data
 

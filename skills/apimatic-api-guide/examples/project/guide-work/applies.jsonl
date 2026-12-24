@@ -40,6 +40,7 @@
 {"item": "10.4", "applies": "yes"}
 {"item": "10.6", "applies": "yes"}
 {"item": "10.7", "applies": "yes"}
+{"item": "11.1", "applies": "yes"}
 {"item": "11.2", "applies": "yes"}
 {"item": "11.3", "applies": "no", "reason": "no step needs a fixed message beyond the secret request of item 3.6"}
 {"item": "11.4", "applies": "yes"}

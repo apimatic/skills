@@ -4,7 +4,7 @@ Response shapes, paging, errors and limits of the API as a whole. Written from r
 
 ## 6.1 Parse the response shape
 
-Variant: `a list envelope`.
+Variant: `a list envelope`, `the bare resource`.
 
 - Amounts are integers in the currency's smallest unit, so 1900 is 19.00 USD. *(stated; docs `content/guides/lists-and-errors.md`; `6.1.1`)*
 

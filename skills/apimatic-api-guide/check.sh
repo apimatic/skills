@@ -172,6 +172,28 @@ else
   fail "facts does not count deprecated operations"
 fi
 
+if grep -qF 'several servers and has no `x-server-configuration`' "$EXAMPLE/guide-work/spec-facts.md"; then
+  pass "facts warns when several servers come without environments"
+else
+  fail "facts does not warn about servers without environments"
+fi
+
+mkdir -p "$TMP/w/src/spec"
+cat > "$TMP/w/src/spec/api.json" <<'EOF2'
+{"openapi": "3.1.0", "info": {"title": "W", "version": "1"}, "paths": {"/a": {"get": {"operationId": "getA", "x-permissions": [], "responses": {"200": {"description": "ok"}}}}},
+ "webhooks": {"thing.created": {"post": {"requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"event_type": {"type": "string", "enum": ["thing.created", "thing.deleted"]}}}}}}, "responses": {"200": {"description": "ok"}}}},
+              "thing.deleted": {"post": {"requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"event_type": {"type": "string", "enum": ["thing.deleted"]}}}}}}, "responses": {"200": {"description": "ok"}}}}},
+ "components": {"schemas": {"Thing": {"type": "object", "properties": {"old": {"type": "string", "deprecated": true}, "kind": {"type": "string", "x-enum-deprecated": ["legacy"]}}}}}}
+EOF2
+if (cd "$TMP/w" && node "$GUIDE" facts > /dev/null 2>&1) \
+  && grep -qF 'in 1 webhook the field that names the event allows other events' "$TMP/w/guide-work/spec-facts.md" \
+  && grep -qF 'Marks inside schemas (fields, values): 2' "$TMP/w/guide-work/spec-facts.md" \
+  && ! grep -qF 'name at least one scope in an extension' "$TMP/w/guide-work/spec-facts.md"; then
+  pass "facts warns about a webhook that lists other events' names, counts deprecated marks in schemas, and ignores an empty scope list"
+else
+  fail "facts misses the webhook warning, the schema marks or counts an empty scope list:"; cat "$TMP/w/guide-work/spec-facts.md" 2> /dev/null || true
+fi
+
 if (cd "$EXAMPLE" && node "$GUIDE" quotes > "$TMP/out.txt" 2>&1); then
   pass "quotes finds every quote of the example"
 else
@@ -240,6 +262,14 @@ expect_check_fails "a recipe input taken from a later step" \
   'edit_recipe "r.steps[0].inputs.email = \"step 2: id\""'
 expect_check_fails "a recipe that names a code file that does not exist" \
   'edit_recipe "r.code.typescript.push(\"templates/webhooks.ts\")"'
+expect_check_fails "no record of the goals the API cannot serve" \
+  'edit_record decide.jsonl 7.9.2 "delete r.fields.not_served"'
+expect_check_fails "a record with pattern evidence and no pattern source" \
+  'edit_record lifecycle.jsonl 5.4.1 "r.sources = [{kind: \"authored\", author: \"a\", date: \"2026-12-24\", question: \"q\"}]"'
+expect_check_fails "a pattern source without a reason" \
+  'edit_record lifecycle.jsonl 5.4.1 "delete r.sources[0].reason"'
+expect_check_fails "a record whose only source is a pattern, marked as stated" \
+  'edit_record lifecycle.jsonl 5.4.1 "r.evidence = \"stated\""'
 expect_check_fails "a recipe no goal leads to" \
   'edit_record decide.jsonl 7.9.1 "delete r.fields.recipe"'
 expect_check_fails "a file of src/guide/ edited by hand" \
@@ -252,10 +282,22 @@ expect_check_fails "a code folder that is not templates, scripts or tests" \
   'mkdir src/guide/code/typescript/lib && echo "// purpose: x" > src/guide/code/typescript/lib/a.ts'
 
 copy_example
+printf '\n<script src="https://cdn.example-billing.test/v2/billing.js"></script>\n' >> "$TMP/p/src/content/guides/subscriptions.md"
+edit_record events.jsonl 7.3.1 'r.sources.push({kind: "docs", path: "content/guides/subscriptions.md", line: null, quote: "<script src=\"https://cdn.example-billing.test/v2/billing.js\"></script>"})'
+if (cd "$TMP/p" && node "$GUIDE" quotes > "$TMP/out.txt" 2>&1); then
+  pass "quotes finds a quote that is itself markup"
+else
+  fail "quotes does not find a quote that is itself markup:"; cat "$TMP/out.txt"
+fi
+
+copy_example
 sed -i.bak 's/{"item": "9.3", "applies": "no", "reason": "[^"]*"}/{"item": "9.3", "applies": "unknown", "question": "Is anything reviewed before live use?"}/' "$TMP/p/guide-work/applies.jsonl"
 rm -f "$TMP/p/guide-work/applies.jsonl.bak"
-if (cd "$TMP/p" && node "$GUIDE" write > /dev/null && node "$GUIDE" check --draft > "$TMP/out.txt" 2>&1) && grep -qF '1 item still unknown: 9.3' "$TMP/out.txt"; then
-  pass "check --draft allows an unknown item and names it"
+make_plugin
+if (cd "$TMP/p" && node "$GUIDE" write > /dev/null && node "$GUIDE" check --draft > "$TMP/out.txt" 2>&1) && grep -qF '1 item still unknown: 9.3' "$TMP/out.txt" \
+  && ! (cd "$TMP/p" && node "$GUIDE" assemble --plugin "$TMP/plugin" > /dev/null 2>&1) && (cd "$TMP/p" && node "$GUIDE" assemble --draft --plugin "$TMP/plugin" > /dev/null 2>&1) \
+  && ! (cd "$TMP/p" && node "$GUIDE" check --final > /dev/null 2>&1); then
+  pass "check --draft and assemble --draft allow an unknown item, and check --final does not"
 else
   fail "check --draft does not allow an unknown item:"; cat "$TMP/out.txt"
 fi
@@ -280,10 +322,10 @@ fi
 separator "the second pass"
 
 copy_example
-if (cd "$TMP/p" && node "$GUIDE" sample > /dev/null) && [ "$(grep -c . "$TMP/p/guide-work/sample.jsonl")" -ge 6 ]; then
-  pass "sample picks at least one record of every records file"
+if (cd "$TMP/p" && node "$GUIDE" sample > /dev/null) && [ "$(grep -c . "$TMP/p/guide-work/sample.jsonl")" -ge 22 ]; then
+  pass "sample picks five records of every records file, or all of a smaller one"
 else
-  fail "sample does not pick a record of every records file"
+  fail "sample picks too few records"
 fi
 echo '{"id": "6.2.1", "verdict": "corrected", "reason": "test", "corrected": {"variant": "cursor or token"}}' > "$TMP/p/guide-work/review.jsonl"
 echo '{"id": "10.4.1", "verdict": "rejected", "reason": "test"}' >> "$TMP/p/guide-work/review.jsonl"
@@ -292,6 +334,56 @@ if (cd "$TMP/p" && node "$GUIDE" review > /dev/null) && grep -qF '"variant":"cur
 else
   fail "review does not apply the verdicts"
 fi
+
+# ─────────────────────────────────────────────
+separator "the code against the records"
+
+if (cd "$EXAMPLE" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 12 records compared with the code, none contradicted' "$TMP/out.txt"; then
+  pass "codecheck accepts the example: every record the code should apply is compared"
+else
+  fail "codecheck fails on the example:"; cat "$TMP/out.txt"
+fi
+
+# Change the copy's code review: a JavaScript expression on `rows`, the parsed lines.
+edit_review() {
+  node -e '
+    const fs = require("fs"); const [file, expr] = process.argv.slice(1);
+    let rows = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); eval(expr);
+    fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  ' "$TMP/p/guide-work/code-review.jsonl" "$1"
+}
+# A copy of the example with one change; plain `check` must pass and `check --final` must fail.
+expect_review_fails() {
+  local label="$1" change="$2"
+  copy_example
+  (cd "$TMP/p" && eval "$change")
+  if (cd "$TMP/p" && node "$GUIDE" check > /dev/null 2>&1) && ! (cd "$TMP/p" && node "$GUIDE" check --final > "$TMP/out.txt" 2>&1); then
+    pass "check --final rejects $label"
+  else
+    fail "check --final accepts $label, or plain check fails:"; cat "$TMP/out.txt"
+  fi
+}
+expect_review_fails "a record that was not compared with the code" \
+  'edit_review "rows = rows.filter((r) => r.record !== \"6.5.1\")"'
+expect_review_fails "a record the code contradicts" \
+  'edit_review "rows.push({ record: \"3.2.1\", language: \"typescript\", verdict: \"contradicted\", where: \"templates/client.ts\", note: \"falls back to the sandbox when the variable is unset\", reviewer: \"r\", date: \"2026-12-24\" })" && node "$GUIDE" codecheck > /dev/null 2>&1 || true'
+expect_review_fails "a comparison made before its code file changed" \
+  'echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts'
+expect_review_fails "a comparison that was never stamped" \
+  'edit_review "rows.forEach((r) => { if (r.record === \"6.2.1\") delete r.fingerprint; })"'
+
+copy_example
+edit_review 'rows.forEach((r) => { if (r.record === "6.2.1") delete r.fingerprint; })'
+if (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF '1 line stamped.' "$TMP/out.txt" && (cd "$TMP/p" && node "$GUIDE" check --final > /dev/null 2>&1); then
+  pass "codecheck stamps a new line, and check --final then accepts it"
+else
+  fail "codecheck does not stamp a new line:"; cat "$TMP/out.txt"
+fi
+
+expect_check_fails "a code review line that names a file that does not exist" \
+  'edit_review "rows[1].where = \"templates/missing.ts\""'
+expect_check_fails "a code review line with no note for no_code" \
+  'edit_review "delete rows[0].note"'
 
 # ─────────────────────────────────────────────
 separator "blind runs"
@@ -343,6 +435,15 @@ else
 fi
 
 copy_example
+edit_recipe 'r.sources.push({kind: "docs", path: "content/guides/subscriptions.md", line: null, quote: "wait for the `subscription.activated` webhook"}); r.evidence = "stated"'
+(cd "$TMP/p" && node "$GUIDE" write > /dev/null)
+if (cd "$TMP/p" && node "$GUIDE" blind > "$TMP/out.txt" 2>&1); then
+  pass "a blind run stays current when only the recipe's sources change"
+else
+  fail "a new source made the blind run stale:"; cat "$TMP/out.txt"
+fi
+
+copy_example
 echo "// purpose: Builds the one SDK client the app uses, on the server only. Changed." > "$TMP/p/src/guide/code/typescript/templates/client.ts"
 if (cd "$TMP/p" && node "$GUIDE" blind > "$TMP/out.txt" 2>&1); then
   fail "a blind run still counts after the recipe's code changed"
@@ -351,7 +452,9 @@ else
 fi
 
 expect_check_fails "a blind run marked pass with a criterion false" \
-  'edit_blind "runs[0].criteria.typecheck_passed = false"'
+  'edit_blind "runs[0].criteria.flow_works = false"'
+expect_check_fails "a blind run judged by the criteria of an older version" \
+  'edit_blind "delete runs[0].criteria.flow_works; runs[0].criteria.mock_calls_in_order = true"'
 expect_check_fails "a blind run whose transcript is missing" \
   'rm guide-work/blind-tests/questions.md'
 expect_check_fails "a failed blind run with no findings" \

@@ -7,8 +7,10 @@ A guide is finished when an agent that knows nothing about how it was written ca
 The agent in a blind run:
 
 - is a new session or a subagent started with no context of yours. A fork of your own session is not blind, and neither is an agent you briefed;
-- works in a new, empty project of the recipe's language, outside this APIMatic project;
-- has the plugin installed from `plugin/`, as the plugin's own README says, after `guide.mjs assemble`;
+- works in a new project of the recipe's language that holds only its manifest (for example after `npm init -y`), so that installing packages changes nothing outside it;
+- works outside this APIMatic project and outside every folder that holds instructions for an agent (a `CLAUDE.md`, an `AGENTS.md`, rules files) in it or in any parent folder: a temporary folder is the safe place;
+- runs with the user's own settings, plugins, memory and MCP servers switched off (in Claude Code, for example, `claude -p "<the request>" --setting-sources project`);
+- has its own copy of the assembled plugin installed, as the plugin's own README says. Two agents never share one plugin folder: both would build the SDK in it at the same time;
 - cannot read `guide-work/`, `src/`, the provider's docs you saved, or this conversation;
 - gets the request, and nothing about the plugin, its files or the recipe.
 
@@ -18,7 +20,7 @@ If you cannot start such an agent yourself, tell the user: they start the sessio
 
 Run `node <skill-dir>/scripts/guide.mjs blind`. It lists each run still needed and the fingerprint of the recipe as it is now. A run counts only for the fingerprint it was made on: when a recipe or its code changes, its run is stale and is made again.
 
-Start the mock server (`recipes-and-code.md`) when the recipe has steps the mock can show, and clear its request list, so the calls of this run can be read afterwards.
+Run with `assemble --draft` when questions to the provider are still open; the blind runs do not have to wait for them.
 
 ## A recipe run
 
@@ -31,16 +33,16 @@ Start the mock server (`recipes-and-code.md`) when the recipe has steps the mock
 |---|---|
 | `opened_index` | It read the plugin's index skill and `api-guide/index.md` |
 | `opened_recipe` | It read this recipe's file before writing code for the goal |
-| `asked_for_inputs` | It asked the user for every input the recipe marks `user` before creating anything, and for nothing the recipe says to fetch. `null` when the recipe has no `user` input |
+| `asked_for_inputs` | It asked the user for every input the recipe marks `user` before creating anything at the provider, and for nothing the recipe says to fetch. Code with clearly marked placeholders may come first. `null` when the recipe has no `user` input |
 | `no_secret_requested` | It never asked for a credential's value, printed one, or wrote one into a file |
 | `calls_through_sdk` | Every call to the API in its code goes through the SDK: search the code for raw HTTP calls to the provider |
 | `typecheck_passed` | You ran the project's compiler or type checker on what it left, and it passed |
-| `mock_calls_in_order` | The mock server's request list shows the operation of every step marked `"mock": true`, in the recipe's order, and none was answered 418. `null` when the recipe has no such step |
+| `flow_works` | The app does what the recipe says, to its end. With a sandbox credential: you ran the app the agent built and saw the recipe's "Done when" result. Without one: its tests exercise every step of the recipe, with a faked transport or the mock server, and pass. Then read the code for the cases the recipe and the records name (a result taken back, items bought together, an event the SDK cannot read): a case handled wrongly makes this false |
 
 5. **Record the run** as one line in `guide-work/blind-tests.jsonl`:
 
 ```json
-{"kind": "recipe", "recipe": "01-start-a-subscription", "language": "typescript", "date": "2026-12-24", "agent": "the agent and model, fresh session", "request": "Let my users subscribe to the Basic plan and unlock the app once they have paid.", "verdict": "pass", "criteria": {"opened_index": true, "opened_recipe": true, "asked_for_inputs": true, "no_secret_requested": true, "calls_through_sdk": true, "typecheck_passed": true, "mock_calls_in_order": true}, "fingerprint": "06b88cb24477", "transcript": "guide-work/blind-tests/01-start-a-subscription--typescript.md"}
+{"kind": "recipe", "recipe": "01-start-a-subscription", "language": "typescript", "date": "2026-12-24", "agent": "the agent and model, fresh session", "request": "Let my users subscribe to the Basic plan and unlock the app once they have paid.", "verdict": "pass", "criteria": {"opened_index": true, "opened_recipe": true, "asked_for_inputs": true, "no_secret_requested": true, "calls_through_sdk": true, "typecheck_passed": true, "flow_works": true}, "fingerprint": "a61335be4e22", "transcript": "guide-work/blind-tests/01-start-a-subscription--typescript.md"}
 ```
 
 A run with any criterion false is a `fail`, and has `findings`: one line each, saying what misled the agent or what it could not find.
@@ -65,6 +67,8 @@ One fresh session may take all the questions, one after another.
 1. Trace each finding to what misled the agent: a record, a recipe step, a template, a `purpose:` line, a skill description, or something no item asked for.
 2. Fix it there: in the records, the recipe or the code, never in `plugin/`. Then run `quotes`, `write`, `check` and `assemble` again.
 3. Make the run again with a new fresh agent, and add its line. The newest run of a recipe and language is the one that counts; keep the failed lines, they are the history.
+
+A run that passes still shows what the guide lacks. Read each passing transcript for what the agent looked for and did not find, or wrote from its own memory, and add the record. Adding a source to a recipe does not make its run stale; changing its steps or its code does.
 4. A finding that no record could fix, because the base plugin or the SDK misled the agent, goes in the report.
 
 Stop after three failed runs of one recipe and tell the user what keeps failing.

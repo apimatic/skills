@@ -18,7 +18,7 @@ A recipe takes one user goal from nothing to a result someone can observe. It na
 - Every input says where it comes from. A value an earlier step returned is `step <n>: <field>`; never a value typed into the recipe.
 - Every call says how to tell it worked and what to do when it is refused or its result is unknown.
 - A step outside the API (a redirect, a webhook that arrives, an owner's action in the dashboard) is an `action` step, so the order is complete.
-- Mark a call `"mock": false` when the mock server cannot show it: a step that depends on what an earlier call changed, or on the provider doing something on its own.
+- Mark a call `"mock": false` when the mock server cannot show it: a call that sends values of its own, a step that depends on what an earlier call changed, or the provider doing something on its own. For most create and update calls that is the case.
 - List in `rules` the ids of the business rules of every operation the recipe calls, when `src/rules/` exists. Do not copy their text.
 - Do not say where the app's files go or in what order to build the app.
 
@@ -48,6 +48,26 @@ Rules for every code file:
 
 A file that fails a check is fixed or removed before `assemble`.
 
+### The code against the records
+
+Type-checks and tests show that the code runs. They do not show that it does what the guide says: a template can fall back to a default the records forbid, or skip a case a record names. So the code is compared with the records, by an agent that wrote neither (a fresh subagent; you yourself only when you cannot start one, and then say so in the report).
+
+For each language with code, the reviewer takes every record of the items the code should apply (stages 3, 6 and 7, and item 11.1), reads the code, and writes one line per record to `guide-work/code-review.jsonl`:
+
+```json
+{"record": "3.2.1", "language": "typescript", "verdict": "applied", "where": "templates/client.ts", "line": 4, "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
+{"record": "3.1.1", "language": "typescript", "verdict": "no_code", "note": "who creates the key and where; nothing for code to apply", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
+{"record": "7.7.6", "language": "typescript", "verdict": "contradicted", "where": "templates/webhook.ts", "note": "one-time items are skipped when the event has a subscription id", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
+```
+
+- `applied`: the file named in `where` does what the record says. Give the line when one line shows it.
+- `no_code`: nothing in the code has to apply it, and `note` says why. A record the code should apply and does not is `contradicted`, not `no_code`.
+- `contradicted`: the code does something else, or leaves out what the record requires. Fix the code, or the record if the code is right and a source supports it, and write a new line.
+
+The reviewer also follows each recipe through the code beyond its last step: what happens when the result is taken back, when two kinds of item come together, when an event arrives that the SDK cannot read. A case the records do not cover is a missing record, and goes back to Step 5.
+
+`guide.mjs codecheck` stamps each new line with a fingerprint of the record and the file, and lists what is still needed. A line is stale once its record or its file changes, and the comparison is made again. `check --final` refuses the guide while a record is not compared, is stale or is contradicted.
+
 ### Tests against the mock server
 
 The APIMatic CLI serves a mock of the API from stub files, so a recipe test needs no credential.
@@ -55,9 +75,9 @@ The APIMatic CLI serves a mock of the API from stub files, so a recipe test need
 - `apimatic mock generate` writes one stub per operation into `stubs/` at the project root, from the examples in the definition. It needs the signed-in CLI.
 - `apimatic mock serve` serves them on port 4010 and prints `MOCKSERVER_URL=<origin>`. A request no stub describes is answered 418 with the difference from the closest stub, so a failing test explains itself. `apimatic mock serve --help` has the options.
 - Point every server group of the client at that origin, the token endpoint included, and use the fixed test credentials of the stubs.
-- A stub answers exactly the request it describes and keeps no state. A recipe passes only when the example of one step agrees with the example of the next, for instance the id one returns is the id the next sends. Where the definition's examples do not agree, mark the later step `"mock": false` and tell the user which examples to align.
+- A stub answers exactly the request of the definition's example, body included, and keeps no state. Reads without free values are answered. A create or update that sends other values than the example gets 418, so such a step is `"mock": false`, and its test uses a faked transport, as the testing skill of the language teaches, or the sandbox.
 - The mock does not send webhooks. Test a handler with fixtures.
 
 The stubs and the mock are the author's tools. They are not copied into the plugin.
 
-Each recipe has one test file per language: the success path, and one test for each failure its steps name. Fixtures say where they came from in a comment or a sibling `README`: an example the provider publishes, or a real sandbox delivery with personal data replaced.
+Each recipe has one test file per language: the success path, and one test for each failure its steps name, against the mock server where it can show the step and with a faked transport where it cannot. Fixtures say where they came from in a comment or a sibling `README`: an example the provider publishes, or a real sandbox delivery with personal data replaced.

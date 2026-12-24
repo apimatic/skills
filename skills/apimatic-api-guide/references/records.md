@@ -28,11 +28,11 @@ One JSON object per line in `guide-work/records/<any name>.jsonl`. One record st
 |---|---|
 | `id` | Leave it out. `write` gives each new record `<item>.<n>` and saves it. Never change or reuse one |
 | `item` | The item id the fact answers |
-| `variant` | The variant's name, in the words of the item card, or `null` when the card has none |
+| `variant` | The variant's name, in the words of the item card; a list of names when several apply at once; `null` when the card has none or none fits |
 | `scope` | `["api"]` for a fact about the whole API; names of operations, as `guide-work/spec-facts.md` lists them, when it holds for those only; `["host:<name>"]` for a fact about one host, which goes to `adapters/<name>.md` |
 | `statement` | The fact as one sentence on one line, at most 600 characters, written for an agent that will act on it |
 | `fields` | Optional. The keys the item card lists under "Must state". A value is text, a number, a list, or an object. A key named `table` or ending in `_table` holds `{"columns": [...], "rows": [[...]]}`; a key named `example` or ending in `_example` holds `{"lang": "ts", "code": "..."}` |
-| `evidence` | `stated` (a spec, docs, web or sdk source says it), `observed` (a sandbox call showed it), `both`, or `authored` (the provider answered) |
+| `evidence` | `stated` (a spec, docs, web or sdk source says it), `observed` (a sandbox call showed it), `both`, `authored` (the provider answered), or `pattern` (a practice of this guide) |
 | `sources` | One or more sources; see below. Give every source that states the fact |
 | `conflict` | `null`, or one line when two sources disagree: which ones, and which the record follows |
 | `removed` | Only on a removed record, which keeps just `id` and this: why it was removed |
@@ -48,7 +48,8 @@ A fact about one operation that the API enforces (a refusal, a side effect, a co
 | `web` | `url` (https); `read`, the date as `YYYY-MM-DD`; `snapshot`, the saved text of the page under `guide-work/web/`; `quote` | The quote is in the snapshot |
 | `live` | `environment`; `operation`, a name from the definition or `"n/a"`; `status`; `date`; `evidence`, a file under `guide-work/live/`; `approved_by` when the environment is production | The evidence file exists and holds no secret |
 | `authored` | `author`; `date`; `question`, what the author was asked | The three fields are there |
-| `sdk` | `path`, a file of the SDK or the plugin, relative to the plugin root | With `check --plugin`, a warning when the file is missing |
+| `sdk` | `path`, a file of the SDK or the plugin, relative to the plugin root. A file of the guide skill is named as it will be in the plugin, `skills/<language>/<language>-<api>-guide/...` | With `check --plugin`, a warning when the file is missing |
+| `pattern` | `reason`, one line: why the guide recommends this although no source states it | The field is there |
 
 A quote is the exact words, at most 300 characters, on one line. `...` skips words inside a quote. Markup, spacing and capitals do not matter when quotes are compared.
 
@@ -87,7 +88,7 @@ One JSON file per goal in `guide-work/recipes/<nn>-<goal>.json`, lower case with
 | `code` | Per language, the code files under `src/guide/code/<language>/` that implement it |
 | `evidence`, `sources` | As on a record. A recipe that was run in the sandbox has a `live` source |
 
-Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such record names a recipe that exists.
+Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such record names a recipe that exists. One more item 7.9 record carries `fields.not_served`: the goals the API cannot serve.
 
 ## What `write` makes
 
@@ -100,9 +101,9 @@ Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such
 
 Each record becomes one line: the statement, then its evidence, its sources and its id, with the fields beneath it.
 
-## Blind runs
+## The code review and the blind runs
 
-`guide-work/blind-tests.jsonl` holds one line per blind run, in the two forms `blind-tests.md` gives. It is a working file: nothing of it is published.
+`guide-work/code-review.jsonl` holds one line per record and language, as *The code against the records* in `recipes-and-code.md` gives it, and `guide-work/blind-tests.jsonl` one line per blind run, in the two forms of `blind-tests.md`. Both are working files: nothing of them is published. `check --final` requires both to be complete and current.
 
 ## Sizes
 

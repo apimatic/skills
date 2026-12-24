@@ -6,7 +6,7 @@ Read `records.md` first. Each card says when the item applies, the forms it take
 
 - **Applies when:** the API is a commercial product. It does not apply to an internal API.
 - **Variants:** *Pricing:* free; flat subscription; per call or per unit; a share of each transaction plus a fixed fee; tiered by volume; quote only. *Availability:* everywhere; listed countries; different per feature. *Terms:* open use; listed prohibited uses; data-residency limits.
-- **Must state:** the billable unit and what counts as one; free tier or trial limits; minimum and maximum amounts; currencies; countries for the account holder and for end users; prohibited uses that would block an app. A suggestion, such as a starting price, is labelled as a suggestion.
+- **Must state:** the billable unit and what counts as one; other charges the provider names (currency conversion, disputes, payouts); free tier or trial limits; minimum and maximum amounts, when stated; currencies; countries for the account holder and for end users; prohibited uses that would block an app. A suggestion, such as a starting price, is labelled as a suggestion.
 - **Sources:** web, authored.
 - **Done when:** every figure has a `web` source with its date, and no sentence presents advice as a provider fact.
 
@@ -16,28 +16,28 @@ Read `records.md` first. Each card says when the item applies, the forms it take
 - **Variants:** resources with ids and relations; resources that move through states; actions with no stored resource; events as the main output.
 - **Must state:** each core entity in one sentence and its SDK model; its id format; its parent and child links; for an entity with states, every state, the operation or event that moves it, and which states are final; which entity the app's main decision reads; provider terms that differ from everyday words; a standard the model follows, when it follows one; ids that also appear in the provider's other APIs.
 - **Sources:** spec (schemas, tags, enums), docs or web (meaning), live (id formats).
-- **Done when:** every entity names its SDK model, every state is a value of an enum in the definition, and no entity is described that no operation returns. Field lists stay in the SDK's models.
+- **Done when:** every entity names its SDK model, every state is a value of an enum in the definition, and no entity is described that no operation returns. Field lists stay in the SDK's models. One record may hold a table of several entities.
 
 ## 2.2 Shape of the user's own data
 
 - **Applies when:** what the API returns depends on how the account is set up.
 - **Variants:** nothing account-specific; configuration objects (catalog items, plans, templates); custom fields or custom objects; containers whose id every call needs (workspace, site, project); features that depend on the account's plan.
-- **Must state:** the read operations that reveal the setup; what to record from each (ids, names, custom field keys); that these calls only read and keep no personal data.
+- **Must state:** the read operations that reveal the setup; what to record from each (ids, names, custom field keys); which reads can return a secret, which the script must mask; that these calls only read and keep no personal data.
 - **Sources:** spec, live.
 - **Done when:** an `inspect` script exists for each language with code, uses only SDK operations, makes no write, exits with an error on failure and prints no secret.
 
 ## 2.3 Surface map
 
 - **Applies when:** the provider has more than one API, client library or generation, or the definition merges several APIs.
-- **Variants:** one surface; several APIs by product; a server API plus a browser or mobile library; a request API plus events; a transport other than HTTP requests (WebSocket, gRPC, MQTT); a current and an older generation.
-- **Must state, per surface:** what it is for; its base URL or server group; the credential it takes; whether this SDK covers it, and which package does when it does not; whether it is in beta or generally available; which goal uses which surface, and which to use when two reach the same goal.
+- **Variants:** one surface; several APIs by product; a server API plus a browser or mobile library; a request API plus events; a transport other than HTTP requests (WebSocket, gRPC, MQTT); a current and an older generation; operations the provider documents that the definition lacks.
+- **Must state, per surface:** what it is for; its base URL or server group; the credential it takes; whether this SDK covers it, and which package does when it does not; whether it is in beta or generally available; which goal uses which surface, and which to use when two reach the same goal. An operation that is documented and missing from the definition cannot be called through the SDK: name it, and tell the user so it can be added to the definition.
 - **Sources:** spec (servers, tags, merged definitions), web.
 - **Done when:** every server group of the SDK is in the table, and every surface outside the SDK is marked as outside it.
 
 ## 3.1 Which credential, and where to get it
 
 - **Applies when:** any operation requires authentication.
-- **Variants,** read from the definition's security schemes: API key in a header, query or cookie; HTTP Basic; static bearer token; OAuth 2 client credentials; OAuth 2 authorization code; OAuth 2 password; a signature computed over the request; client certificate; several schemes joined with AND or OR.
+- **Variants,** read from the definition's security schemes: API key in a header, query or cookie; HTTP Basic; static bearer token; OAuth 2 client credentials; OAuth 2 authorization code; OAuth 2 password; a signature computed over the request; client certificate; several schemes joined with AND or OR. Add the credentials the definition's schemes do not show: a webhook secret, a client-side token.
 - **Must state, per credential:** who creates it (the account owner in the provider's dashboard, or the agent with an API call); the dashboard path; how to sign up when the user has no account; its format or prefix; its lifetime and whether it can be shown again; the environment variable the SDK reads by default; the environment it belongs to.
 - **Sources:** spec (schemes), sdk (variable names), docs or web (dashboard path, lifetime), live (format).
 - **Done when:** every scheme in the definition has a record, every credential has one named actor, and no step asks for a value in chat. Passing the credential to the client stays in the authentication skill of each language.
@@ -46,7 +46,7 @@ Read `records.md` first. Each card says when the item applies, the forms it take
 
 - **Applies when:** always.
 - **Variants:** production only; sandbox and production on different hosts; one host where the key selects test or live; a base URL per tenant or region; a self-hosted base URL; no sandbox, so the mock server is the only safe target.
-- **Must state, per environment:** the host; the SDK member that selects it, and which one the SDK uses by default; the credential that belongs to it and how to tell; whether its data is separate; behaviour that differs from production (limits, automatic approvals, missing features); what happens when a credential of another environment is sent.
+- **Must state, per environment:** the host; the SDK setting that selects it, and which one the SDK uses by default (an SDK with no such setting is a fault of the definition: `sdk-check.md`); the credential that belongs to it and how to tell; whether its data is separate; behaviour that differs from production (limits, automatic approvals, missing features); what happens when a credential of another environment is sent.
 - **Sources:** spec (servers), sdk, web, live.
 - **Done when:** every server environment of the SDK has a row, and each stated difference has a `web`, `docs` or `live` source.
 
@@ -54,7 +54,7 @@ Read `records.md` first. Each card says when the item applies, the forms it take
 
 - **Applies when:** the API has scopes, roles, restricted keys or permissions per key.
 - **Variants:** none (a key grants everything, which is a "no" with that reason); OAuth scopes; permissions chosen per key; the role of the user who made the key; grants per resource such as a project or site.
-- **Must state:** where the scope of each operation is found (the definition, when it carries them); the smallest set for each recipe, also written in the recipe's `permissions`; a read-only set; the status and error code of a missing permission; how to add one later, and whether the user must consent again.
+- **Must state:** where the scope of each operation is found (the definition, when it carries them); the smallest set for each recipe, written in the recipe's `permissions` once the recipes exist (Step 6); a read-only set; the status and error code of a missing permission; how to add one later, and whether the user must consent again.
 - **Sources:** spec, docs or web, live.
 - **Done when:** each recipe's `permissions` equal the scopes of the operations it calls.
 
