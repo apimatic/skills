@@ -79,6 +79,8 @@ const ITEMS = [
   ['11.4', 'Avoid known mistakes', 'working-rules.md', 'always'],
   ['11.7', 'Follow SDK conventions', 'working-rules.md', 'always', 'the SDK skills of each language'],
   ['12.6', 'Chain operations at run time', 'working-rules.md', 'an agent has to act on the API itself'],
+  // Not an item of the taxonomy: the place for a rule of one operation that the business rules cannot cite.
+  ['13.1', 'Rules of single operations that only the provider\'s site states', 'operation-rules.md', 'the provider\'s own site states a rule of one operation that neither the definition nor the project\'s docs state'],
 ].map(([id, name, home, when, carried]) => ({ id, name, home, when, carried: carried || null }));
 const ITEM = new Map(ITEMS.map((x) => [x.id, x]));
 
@@ -89,6 +91,7 @@ const HOMES = {
   'calls.md': ['Calls', 'The API version, the base URL and the headers every call needs.'],
   'responses.md': ['Responses', 'Response shapes, paging, errors and limits of the API as a whole.'],
   'reliability.md': ['Reliability', 'Repeatable writes, caching and race conditions.'],
+  'operation-rules.md': ['Rules of single operations', 'Rules of one operation that the provider\'s site states and its definition does not. The other rules of each operation are in business-rules/.'],
   'events.md': ['Events and webhooks', 'Verifying deliveries, the event catalog, ordering and retries.'],
   'frontend.md': ['Provider UI', 'What the provider shows the end user and how the app wires it.'],
   'data.md': ['Data', 'Objects to create first, what to store, and how access is decided.'],
@@ -553,6 +556,19 @@ function cmdFacts(prj) {
 
     out.push('### Webhooks and callbacks (items 7.2, 7.3)', '');
     const hooks = Object.keys(doc.webhooks || doc['x-webhooks'] || {});
+    const withDefaults = [];
+    for (const o of ops.filter((x) => ['PATCH', 'PUT'].includes(x.method))) {
+      const names = new Set();
+      const walk = (node, seen, depth) => {
+        const n = deref(doc, node); if (!n || typeof n !== 'object' || seen.has(n) || depth > 6) return; seen.add(n);
+        for (const [k, prop] of Object.entries(n.properties || {})) { const d = deref(doc, prop); if (d && typeof d === 'object') { if (d.default !== undefined) names.add(k); walk(d, seen, depth + 1); } }
+        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of n[key] || []) walk(sub, seen, depth + 1);
+        if (n.items) walk(n.items, seen, depth + 1);
+      };
+      for (const c of Object.values(deref(doc, o.op.requestBody)?.content || {})) walk(c?.schema, new Set(), 0);
+      if (names.size) withDefaults.push(`\`${o.name}\` (${[...names].slice(0, 8).join(', ')}${names.size > 8 ? ', ...' : ''})`);
+    }
+    if (withDefaults.length) out.push(`- **Check the SDK:** ${plural(withDefaults.length, 'update operation')} (PATCH or PUT) ${withDefaults.length === 1 ? 'declares' : 'declare'} a default for a field of the request body: ${withDefaults.slice(0, 40).join(', ')}${withDefaults.length > 40 ? ', ...' : ''}. An SDK may send a declared default for a field the caller leaves out, so an update of one field would change the others (\`references/sdk-check.md\`).`);
     const callbacks = ops.filter((o) => o.op.callbacks).length;
     const hookMap = doc.webhooks || doc['x-webhooks'] || {};
     const sameName = hooks.filter((h) => {
@@ -674,6 +690,7 @@ function checkRecord(x, prj, api, errors) {
   if (r.id !== undefined && !(typeof r.id === 'string' && new RegExp(`^${String(r.item).replace('.', '\\.')}\\.\\d+$`).test(r.id))) errors.push(`${where}: an id is given by "write" and never changed (expected ${r.item}.<n>)`);
   if (r.variant !== null && r.variant !== undefined && !(oneLine(r.variant) || (Array.isArray(r.variant) && r.variant.length && r.variant.every(oneLine)))) errors.push(`${where}: "variant" is a variant's name from the item card, a list of names when several apply, or null when none fits`);
   checkScope(r.scope, where, api, errors);
+  if (r.item === '13.1' && Array.isArray(r.scope) && r.scope.some((u) => u === 'api' || String(u).startsWith('host:'))) errors.push(`${where}: a record of item 13.1 is a rule of one or more operations: "scope" names them`);
   if (!oneLine(r.statement)) errors.push(`${where}: "statement" is one sentence on one line`); else if (r.statement.length > 600) errors.push(`${where}: "statement" is at most 600 characters; put detail in "fields"`);
   if (r.fields !== undefined && r.fields !== null && (typeof r.fields !== 'object' || Array.isArray(r.fields))) errors.push(`${where}: "fields" is an object, or null when the record has none`);
   if (!Array.isArray(r.sources) || r.sources.length === 0) errors.push(`${where}: "sources" names at least one source`); else r.sources.forEach((s) => checkSource(s, where, prj, api, errors));
@@ -1045,7 +1062,9 @@ function cmdReview(prj) {
   if (verdicts.length === 0) die('guide-work/review.jsonl holds no verdict.');
   const tally = { confirmed: 0, corrected: 0, rejected: 0 }; let content = 0; const perFile = new Map();
   const count = (x, wrong) => { const t = perFile.get(x.file) || { all: 0, wrong: 0 }; t.all++; if (wrong) t.wrong++; perFile.set(x.file, t); };
-  for (const v of verdicts) {
+  const fresh = verdicts.filter((v) => v.r.applied !== true);
+  if (fresh.length === 0) die('Every verdict in guide-work/review.jsonl was applied before. Add the new verdicts to it.');
+  for (const v of fresh) {
     const x = work.records.find((y) => y.r.id === v.r.id);
     if (!x) { errors.push(`${v.at}: no record has id ${v.r.id}`); continue; }
     if (!(v.r.verdict in tally) || !oneLine(v.r.reason)) { errors.push(`${v.at}: needs "verdict" (confirmed, corrected or rejected) and "reason"`); continue; }
@@ -1055,6 +1074,8 @@ function cmdReview(prj) {
   }
   if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Nothing was changed.'); }
   saveRecords(work);
+  // A verdict is applied once: a later pass adds its lines to the same file without the earlier ones running again.
+  fs.writeFileSync(path.join(prj.work, 'review.jsonl'), `${verdicts.map((v) => JSON.stringify({ ...v.r, applied: true })).join('\n')}\n`);
   console.log(`second pass: ${tally.confirmed} confirmed, ${tally.corrected} corrected (${content} in what the record states, ${tally.corrected - content} in its sources only), ${tally.rejected} rejected. Run "quotes" and "write" again.`);
   for (const [file, t] of perFile) if (t.wrong * 4 > t.all) console.log(`${path.basename(file)}: ${t.wrong} of ${t.all} sampled records were rejected or wrong in what they state, more than a quarter. Check every record of this file the same way.`);
 }
@@ -1195,6 +1216,21 @@ function codeRecords(work, rendered) {
   return rendered.core.filter((r) => CODE_ITEMS.has(r.item) || r.scope.some((u) => ops.has(u)));
 }
 
+// A listing is what a command said was to be read, with a fingerprint of each thing as it was then. A reviewer's
+// line names the listing it worked from, so a change made after the listing shows, whenever the line is added.
+function readListings(file) {
+  if (!isFile(file)) return {};
+  const all = JSON.parse(readText(file));
+  return Object.values(all).every((v) => v && typeof v === 'object') ? all : {};
+}
+function saveListing(file, listings, now) {
+  const id = hash(JSON.stringify(Object.entries(now).sort())).slice(0, 8);
+  const all = { ...listings }; delete all[id]; all[id] = now;
+  const keep = Object.entries(all).slice(-20);
+  fs.writeFileSync(file, `${JSON.stringify(Object.fromEntries(keep))}\n`);
+  return id;
+}
+
 function codeReviewStatus(prj, work, rendered, stamp) {
   const errors = []; const needed = [];
   const file = path.join(prj.work, 'code-review.jsonl');
@@ -1210,9 +1246,9 @@ function codeReviewStatus(prj, work, rendered, stamp) {
   // new line is stamped as current only when what it compared still says the same: a file changed between the
   // comparison and this run would otherwise count as compared.
   const listedFile = path.join(prj.work, 'code-review-listed.json');
-  const listed = isFile(listedFile) ? JSON.parse(readText(listedFile)) : {};
+  const listings = readListings(listedFile);
   const part = (v) => ({ [`subject:${v.recipe !== undefined ? `${v.recipe}#${v.step}` : v.record}`]: hash(subject(v)), [`${v.language}:${v.verdict === 'no_code' ? '' : v.where}`]: hash(code(v.language, v.verdict === 'no_code' ? null : v.where)) });
-  const asListed = (v) => Object.entries(part(v)).every(([k, h]) => listed[k] === h);
+  const asListed = (v) => { const listed = listings[v.listed]; return !!listed && Object.entries(part(v)).every(([k, h]) => listed[k] === h); };
   const keyOf = (v) => (v.recipe !== undefined ? `recipe:${v.recipe}#${v.step}|${v.language}` : `${v.record}|${v.language}`);
   let stamped = 0; let late = 0; const good = [];
   for (const x of rows) {
@@ -1228,6 +1264,7 @@ function codeReviewStatus(prj, work, rendered, stamp) {
     if (v.verdict !== 'applied' && !oneLine(v.note)) p('needs "note", one line: why no code has to apply it, or how the code contradicts it');
     if (!oneLine(v.reviewer)) p('needs "reviewer", who compared them');
     if (!isDate(v.date)) p('needs "date" as YYYY-MM-DD');
+    if (!v.fingerprint && !oneLine(v.listed)) { p('needs "listed", the id "codecheck" printed when it listed the work this line compares'); continue; }
     if (stamp && !v.fingerprint) { if (asListed(v)) { v.fingerprint = print(v); stamped++; } else { v.fingerprint = 'not-as-listed'; late++; } }
     good.push(v);
   }
@@ -1239,7 +1276,7 @@ function codeReviewStatus(prj, work, rendered, stamp) {
     const v = last.get(key);
     const state = !v ? 'not compared with the code yet'
       : !v.fingerprint ? 'not stamped yet: run "guide.mjs codecheck"'
-        : v.fingerprint === 'not-as-listed' ? 'to compare again: it or the file changed between the last "codecheck" and this one, or "codecheck" did not run before the comparison'
+        : v.fingerprint === 'not-as-listed' ? 'to compare again: it or the file changed after the listing the line names'
         : v.fingerprint !== print(v) ? (v.verdict === 'no_code' ? 'stale: it was "no_code", and it or the list of code files changed since' : 'stale: it or the file changed after it was compared')
           : v.verdict === 'contradicted' ? `the code contradicts it (${v.where}): ${v.note}` : null;
     if (state) needed.push(`${label}: ${state}`); else reviewed++;
@@ -1248,6 +1285,7 @@ function codeReviewStatus(prj, work, rendered, stamp) {
     for (const r of codeRecords(work, rendered)) judge(`${r.id} (${LANGUAGES[lang] || lang})`, `${r.id}|${lang}`);
     for (const x of work.recipes) if ([].concat(x.r.code?.[lang] || []).length) x.r.steps.forEach((_, k) => judge(`recipe ${x.id} step ${k + 1} (${LANGUAGES[lang] || lang})`, `recipe:${x.id}#${k + 1}|${lang}`));
   }
+  let listing = null;
   if (stamp && errors.length === 0) {
     const now = {};
     for (const lang of rendered.langs) {
@@ -1256,9 +1294,9 @@ function codeReviewStatus(prj, work, rendered, stamp) {
     }
     for (const r of codeRecords(work, rendered)) now[`subject:${r.id}`] = hash(subject({ record: r.id }));
     for (const x of work.recipes) x.r.steps.forEach((_, k) => { now[`subject:${x.id}#${k + 1}`] = hash(subject({ recipe: x.id, step: k + 1 })); });
-    fs.writeFileSync(listedFile, `${JSON.stringify(now, null, 1)}\n`);
+    listing = saveListing(listedFile, listings, now);
   }
-  return { errors, needed, stamped, late, reviewed };
+  return { errors, needed, stamped, late, reviewed, listing };
 }
 
 function cmdCodecheck(prj) {
@@ -1268,8 +1306,9 @@ function cmdCodecheck(prj) {
   const st = codeReviewStatus(prj, work, renderGuide(prj, api, work, applies), true);
   st.errors.forEach((e) => console.error(`error: ${e}`));
   if (st.stamped) console.log(`${plural(st.stamped, 'line')} stamped.`);
-  if (st.late) console.log(`${plural(st.late, 'new line')} not counted: what it compared is not what the last codecheck listed.`);
+  if (st.late) console.log(`${plural(st.late, 'new line')} not counted: what it compared changed after the listing it names.`);
   st.needed.forEach((n) => console.log(`needed: ${n}`));
+  if (st.listing) console.log(`listing ${st.listing}: the records, steps and files as they are now. Give this id to the reviewer; each line it writes carries "listed": "${st.listing}".`);
   if (st.errors.length || st.needed.length) { console.log(`${st.reviewed} compared, ${st.needed.length} still needed.`); process.exit(1); }
   console.log(`OK: ${st.reviewed} records and recipe steps compared with the code, none contradicted.`);
 }
@@ -1286,6 +1325,8 @@ function contradictionStatus(prj, api, work, stamp) {
   const now = new Map();
   for (const x of live(work)) if (x.r.id) now.set(x.r.id, hash(recordFingerprint(x.r) + JSON.stringify(x.r.scope)).slice(0, 8));
   for (const x of work.recipes) now.set(`recipe:${x.id}`, recipeFingerprint(prj, api, x, null).slice(0, 8));
+  const listedFile = path.join(prj.work, 'contradictions-listed.json');
+  const listings = readListings(listedFile);
   let stamped = 0; let lastRead = null; let open = 0; let pairs = 0;
   for (const x of rows) {
     const v = x.r; const p = (msg) => errors.push(`contradictions.jsonl line ${x.line + 1}: ${msg}`);
@@ -1293,7 +1334,9 @@ function contradictionStatus(prj, api, work, stamp) {
       if (v.read !== true) { p('a read line has "read": true'); continue; }
       if (!oneLine(v.reader)) p('needs "reader", who read the guide against itself');
       if (!isDate(v.date)) p('needs "date" as YYYY-MM-DD');
-      if (stamp && !v.seen) { v.seen = Object.fromEntries(now); stamped++; }
+      if (!v.seen && !oneLine(v.listed)) { p('a read needs "listed", the id "contradictions" printed when it said what to read'); continue; }
+      if (!v.seen && !listings[v.listed]) { p(`names listing ${JSON.stringify(v.listed)}, which "contradictions" did not print. Run it before the read, and copy the id it prints`); continue; }
+      if (stamp && !v.seen) { v.seen = listings[v.listed]; stamped++; }
       if (v.seen) lastRead = v;
     } else {
       if (!oneLine(v.a) || !oneLine(v.b)) { p('a pair needs "a" and "b": record ids, "recipe:<id>" or "rule:<id>"'); continue; }
@@ -1307,7 +1350,8 @@ function contradictionStatus(prj, api, work, stamp) {
   const changed = lastRead ? [...now].filter(([id, fp]) => lastRead.seen[id] !== fp).map(([id]) => id) : [...now.keys()];
   if (!lastRead) needed.push('the guide has not been read against itself yet');
   else if (changed.length) needed.push(`${plural(changed.length, 'record or recipe')} changed since the guide was last read against itself: ${changed.slice(0, 40).join(', ')}${changed.length > 40 ? ', ...' : ''}`);
-  return { errors, needed, stamped, changed, first: !lastRead, pairs, open };
+  const listing = stamp && errors.length === 0 ? saveListing(listedFile, listings, Object.fromEntries(now)) : null;
+  return { errors, needed, stamped, changed, first: !lastRead, pairs, open, listing };
 }
 
 function cmdContradictions(prj) {
@@ -1316,8 +1360,9 @@ function cmdContradictions(prj) {
   if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Fix the records first; "check" lists everything.'); }
   const st = contradictionStatus(prj, api, work, true);
   st.errors.forEach((e) => console.error(`error: ${e}`));
-  if (st.stamped) console.log(`${plural(st.stamped, 'read')} stamped with the guide as it is now.`);
+  if (st.stamped) console.log(`${plural(st.stamped, 'read')} recorded, with the guide as it was when the read was listed.`);
   st.needed.forEach((n) => console.log(`needed: ${n}`));
+  if (st.listing) console.log(`listing ${st.listing}: the guide as it is now. Give this id to the reader; its read line is {"read": true, "listed": "${st.listing}", "reader": "...", "date": "..."}.`);
   if (st.errors.length || st.needed.length) process.exit(1);
   console.log(`OK: the guide was read against itself as it is now; ${plural(st.pairs, 'contradiction')} found, all resolved.`);
 }

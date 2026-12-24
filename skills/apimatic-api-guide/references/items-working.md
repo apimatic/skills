@@ -41,3 +41,13 @@ The guide does not tell an app where its files go or in which order to build the
 - **Must state:** one record per script: its purpose, its arguments, whether it reads or writes, and what it changes; that it takes credentials from the environment; that on failure it exits with an error and prints the provider's code and request id; that it never prints a secret. One record for later changes: look ids up again and write a new small script; never reuse a seed file.
 - **Sources:** sdk, authored.
 - **Done when:** every script prints its usage without credentials, and a failing call gives a non-zero exit.
+
+## 13.1 Rules of single operations that only the provider's site states
+
+This is not an item of the taxonomy. It is the place for rules the business rules cannot hold (`sources.md`, *Rules only the provider's site states*).
+
+- **Applies when:** the provider's own site states a rule of one operation that neither the definition nor the project's docs state.
+- **Variants:** a refusal; a side effect; a limit; an error code for a condition the business rules already have.
+- **Must state:** the rule, with the operations in `scope`; the error code, when the page names one; for a code alone, the id of the business rule in `fields.rule` and the code in `fields.code`.
+- **Sources:** web.
+- **Done when:** every record names at least one operation, none repeats a business rule, and every recipe that calls one of the operations names the record in `records`.

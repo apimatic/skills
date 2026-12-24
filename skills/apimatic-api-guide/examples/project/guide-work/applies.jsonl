@@ -45,3 +45,4 @@
 {"item": "11.4", "applies": "yes"}
 {"item": "11.7", "applies": "yes"}
 {"item": "12.6", "applies": "yes"}
+{"item": "13.1", "applies": "no", "reason": "the project's docs state every rule the provider publishes"}

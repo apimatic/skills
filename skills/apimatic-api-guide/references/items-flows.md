@@ -46,7 +46,7 @@ Read `records.md` first. This stage holds most of the code: recipes, webhook han
 
 - **Applies when:** the app keeps anything about the provider's entities.
 - **Variants:** store nothing; store ids and links to the app's users only; a copy built from events, used for decisions; a full copy kept in sync; the provider's metadata fields for the app's own attributes.
-- **Must state:** the source of truth per entity; the fields the app may keep; one wrong and one right example; how a local copy stays current, and the job that reconciles it with the provider when one is needed (what it compares and how often); how a customer at the provider is linked to the app's user, and what must not decide that link; data the app must not keep at all (card data, secrets, personal data it has no use for); where attributes the provider has no field for are kept.
+- **Must state:** the source of truth per entity; the fields the app may keep; one wrong and one right example; how a local copy stays current, and the job that reconciles it with the provider when one is needed (what it compares and how often); how a customer at the provider is linked to the app's user, and what must not decide that link; data the app must not keep at all (card data, secrets, personal data it has no use for); the quantity of each thing bought or granted, where more than one can be had at once; where attributes the provider has no field for are kept.
 - **Sources:** authored, docs.
 - **Done when:** no template table repeats a value the provider owns, beyond the fields the records list.
 

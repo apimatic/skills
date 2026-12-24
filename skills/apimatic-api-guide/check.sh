@@ -181,16 +181,18 @@ fi
 
 mkdir -p "$TMP/w/src/spec"
 cat > "$TMP/w/src/spec/api.json" <<'EOF2'
-{"openapi": "3.1.0", "info": {"title": "W", "version": "1"}, "paths": {"/a": {"get": {"operationId": "getA", "x-permissions": [], "responses": {"200": {"description": "ok"}}}}},
+{"openapi": "3.1.0", "info": {"title": "W", "version": "1"}, "paths": {"/a": {"get": {"operationId": "getA", "x-permissions": [], "responses": {"200": {"description": "ok"}}},
+   "patch": {"operationId": "updateA", "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThingUpdate"}}}}, "responses": {"200": {"description": "ok"}}}}},
  "webhooks": {"thing.created": {"post": {"requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"event_type": {"type": "string", "enum": ["thing.created", "thing.deleted"]}}}}}}, "responses": {"200": {"description": "ok"}}}},
               "thing.deleted": {"post": {"requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"event_type": {"type": "string", "enum": ["thing.deleted"]}}}}}}, "responses": {"200": {"description": "ok"}}}}},
- "components": {"schemas": {"Thing": {"type": "object", "properties": {"old": {"type": "string", "deprecated": true}, "kind": {"type": "string", "x-enum-deprecated": ["legacy"]}}}}}}
+ "components": {"schemas": {"ThingUpdate": {"type": "object", "properties": {"name": {"type": "string"}, "tax_mode": {"type": "string", "default": "account"}}}, "Thing": {"type": "object", "properties": {"old": {"type": "string", "deprecated": true}, "kind": {"type": "string", "x-enum-deprecated": ["legacy"]}}}}}}
 EOF2
 if (cd "$TMP/w" && node "$GUIDE" facts > /dev/null 2>&1) \
   && grep -qF 'in 1 webhook the field that names the event allows other events' "$TMP/w/guide-work/spec-facts.md" \
   && grep -qF 'Marks inside schemas (fields, values): 2' "$TMP/w/guide-work/spec-facts.md" \
+  && grep -qF '1 update operation (PATCH or PUT) declares a default for a field of the request body: `updateA` (tax_mode)' "$TMP/w/guide-work/spec-facts.md" \
   && ! grep -qF 'name at least one scope in an extension' "$TMP/w/guide-work/spec-facts.md"; then
-  pass "facts warns about a webhook that lists other events' names, counts deprecated marks in schemas, and ignores an empty scope list"
+  pass "facts warns about a webhook that lists other events' names and an update that declares defaults, counts deprecated marks in schemas, and ignores an empty scope list"
 else
   fail "facts misses the webhook warning, the schema marks or counts an empty scope list:"; cat "$TMP/w/guide-work/spec-facts.md" 2> /dev/null || true
 fi
@@ -273,6 +275,8 @@ expect_check_fails "a record whose only source is a pattern, marked as stated" \
   'edit_record lifecycle.jsonl 5.4.1 "r.evidence = \"stated\""'
 expect_check_fails "an empty list of goals the API cannot serve, which would publish nothing" \
   'edit_record decide.jsonl 7.9.2 "r.fields.not_served = []"'
+expect_check_fails "a rule of single operations (item 13.1) that names no operation" \
+  'echo "{\"item\": \"13.1\", \"variant\": \"a refusal\", \"scope\": [\"api\"], \"statement\": \"A plan that has subscribers cannot be deleted\", \"evidence\": \"stated\", \"sources\": [{\"kind\": \"docs\", \"path\": \"content/guides/subscriptions.md\", \"quote\": \"wait for the \`subscription.activated\` webhook\"}]}" >> guide-work/records/decide.jsonl && sed -i.bak "s/{\"item\": \"13.1\", \"applies\": \"no\", \"reason\": \"[^\"]*\"}/{\"item\": \"13.1\", \"applies\": \"yes\"}/" guide-work/applies.jsonl'
 expect_check_fails "a not_served entry without what to do instead" \
   'edit_record decide.jsonl 7.9.2 "r.fields.not_served = [{goal: \"take a one-time payment\"}]"'
 expect_check_fails "a recipe that names a record that does not exist" \
@@ -374,6 +378,14 @@ if (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF '2 co
 else
   fail "review does not tell the two kinds of correction apart:"; cat "$TMP/out.txt"
 fi
+echo '{"id": "6.4.1", "verdict": "corrected", "reason": "later pass", "corrected": {"conflict": "later"}}' >> "$TMP/p/guide-work/review.jsonl"
+edit_record calls-responses.jsonl 6.2.1 'r.fields = { max_page_size: 200 }'
+if (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF '0 confirmed, 1 corrected' "$TMP/out.txt" && grep -F '"id":"6.2.1"' "$TMP/p/guide-work/records/calls-responses.jsonl" | grep -qF '"max_page_size":200' \
+  && ! (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF 'was applied before' "$TMP/out.txt"; then
+  pass "review applies each verdict once, so a later pass can add to the same file"
+else
+  fail "review applied an earlier verdict again:"; cat "$TMP/out.txt"
+fi
 echo '{"id": "6.1.1", "verdict": "rejected", "reason": "no source states it"}' > "$TMP/p/guide-work/review.jsonl"
 echo '{"id": "6.3.1", "verdict": "confirmed", "reason": "test"}' >> "$TMP/p/guide-work/review.jsonl"
 if (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF 'calls-responses.jsonl: 1 of 2 sampled records were rejected or wrong in what they state' "$TMP/out.txt"; then
@@ -435,10 +447,15 @@ fi
 edit_review() {
   node -e '
     const fs = require("fs"); const [file, expr] = process.argv.slice(1);
+    // The ids of the listings codecheck has kept, oldest first; LISTED() is the newest.
+    const LISTINGS = () => { const f = file.replace("code-review.jsonl", "code-review-listed.json"); return fs.existsSync(f) ? Object.keys(JSON.parse(fs.readFileSync(f, "utf8"))) : []; };
+    const LISTED = () => LISTINGS().pop() || "00000000";
     let rows = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); eval(expr);
     fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
   ' "$TMP/p/guide-work/code-review.jsonl" "$1"
 }
+# The id of the newest listing in a listings file of the copy.
+last_listing() { node -e 'const fs = require("fs"); console.log(Object.keys(JSON.parse(fs.readFileSync(process.argv[1], "utf8"))).pop())' "$TMP/p/guide-work/$1"; }
 # A copy of the example with one change; plain `check` must pass and `check --final` must fail.
 expect_review_fails() {
   local label="$1" change="$2"
@@ -453,7 +470,7 @@ expect_review_fails() {
 expect_review_fails "a record that was not compared with the code" \
   'edit_review "rows = rows.filter((r) => r.record !== \"6.5.1\")"'
 expect_review_fails "a record the code contradicts" \
-  'node "$GUIDE" codecheck > /dev/null; edit_review "rows.push({ record: \"3.2.1\", language: \"typescript\", verdict: \"contradicted\", where: \"templates/client.ts\", note: \"falls back to the sandbox when the variable is unset\", reviewer: \"r\", date: \"2026-12-24\" })" && node "$GUIDE" codecheck > /dev/null 2>&1 || true'
+  'node "$GUIDE" codecheck > /dev/null; edit_review "rows.push({ record: \"3.2.1\", language: \"typescript\", verdict: \"contradicted\", where: \"templates/client.ts\", note: \"falls back to the sandbox when the variable is unset\", listed: LISTED(), reviewer: \"r\", date: \"2026-12-24\" })" && node "$GUIDE" codecheck > /dev/null 2>&1 || true'
 expect_review_fails "a comparison made before its code file changed" \
   'echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts'
 expect_review_fails "a recipe step that was not compared with the code" \
@@ -461,13 +478,13 @@ expect_review_fails "a recipe step that was not compared with the code" \
 expect_review_fails "a no_code verdict given before a code file was added" \
   'echo "// purpose: Shows prices to the user." > src/guide/code/typescript/templates/prices.ts'
 expect_review_fails "a record that governs an operation of a recipe and was not compared" \
-  'edit_record working-rules.jsonl 11.4.1 "r.scope = [\"createSubscription\"]" && node "$GUIDE" write > /dev/null && echo "{\"read\": true, \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> guide-work/contradictions.jsonl && node "$GUIDE" contradictions > /dev/null'
+  'edit_record working-rules.jsonl 11.4.1 "r.scope = [\"createSubscription\"]" && node "$GUIDE" write > /dev/null && (node "$GUIDE" contradictions > /dev/null 2>&1 || true) && echo "{\"read\": true, \"listed\": \"$(last_listing contradictions-listed.json)\", \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> guide-work/contradictions.jsonl && node "$GUIDE" contradictions > /dev/null'
 expect_review_fails "a comparison that was never stamped" \
-  'edit_review "rows.forEach((r) => { if (r.record === \"6.2.1\") delete r.fingerprint; })"'
+  'edit_review "rows.forEach((r) => { if (r.record === \"6.2.1\") { delete r.fingerprint; r.listed = LISTED(); } })"'
 
 copy_example
 (cd "$TMP/p" && node "$GUIDE" codecheck > /dev/null)
-edit_review 'rows.forEach((r) => { if (r.record === "6.2.1") delete r.fingerprint; })'
+edit_review 'rows.forEach((r) => { if (r.record === "6.2.1") { delete r.fingerprint; r.listed = LISTED(); } })'
 if (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF '1 line stamped.' "$TMP/out.txt" && (cd "$TMP/p" && node "$GUIDE" check --final > /dev/null 2>&1); then
   pass "codecheck stamps a new line, and check --final then accepts it"
 else
@@ -480,7 +497,7 @@ late_line() {
   local label="$1" before="$2" change="$3"
   copy_example
   (cd "$TMP/p" && eval "$before")
-  edit_review 'const old = rows.find((r) => r.where === "scripts/inspect.ts" && r.record); const { fingerprint, ...fresh } = old; rows.push(fresh)'
+  edit_review 'const old = rows.find((r) => r.where === "scripts/inspect.ts" && r.record); const { fingerprint, ...fresh } = old; rows.push({ ...fresh, listed: LISTED() })'
   (cd "$TMP/p" && eval "$change")
   if ! (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF '1 new line not counted' "$TMP/out.txt" && ! grep -q 'stamped\.' "$TMP/out.txt" && grep -q 'to compare again' "$TMP/out.txt" \
     && ! (cd "$TMP/p" && node "$GUIDE" codecheck > /dev/null 2>&1) && ! (cd "$TMP/p" && node "$GUIDE" check --final > /dev/null 2>&1); then
@@ -490,11 +507,29 @@ late_line() {
   fi
 }
 late_line "a comparison whose file changed before the line was stamped" 'node "$GUIDE" codecheck > /dev/null' 'echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts'
-late_line "a comparison made before codecheck listed the work" ':' ':'
+
+# The author changes the file and runs codecheck once more before adding the reviewer's line: the line still names
+# the listing the reviewer worked from, so the later run cannot stand in for it.
+copy_example
+(cd "$TMP/p" && node "$GUIDE" codecheck > /dev/null && echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts && node "$GUIDE" codecheck > /dev/null 2>&1) || true
+edit_review 'const old = rows.find((r) => r.where === "scripts/inspect.ts" && r.record); const { fingerprint, ...fresh } = old; rows.push({ ...fresh, listed: LISTINGS()[0] })'
+if ! (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF '1 new line not counted' "$TMP/out.txt" && ! grep -q 'stamped\.' "$TMP/out.txt"; then
+  pass "codecheck does not count a comparison made before a change, also when codecheck ran again after the change"
+else
+  fail "a later codecheck run stood in for the listing the reviewer worked from:"; cat "$TMP/out.txt"
+fi
+
+copy_example
+edit_review 'const { fingerprint, ...fresh } = rows[1]; rows.push(fresh)'
+if ! (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF 'needs "listed"' "$TMP/out.txt"; then
+  pass "codecheck refuses a new line that names no listing"
+else
+  fail "codecheck accepts a new line that names no listing:"; cat "$TMP/out.txt"
+fi
 
 copy_example
 (cd "$TMP/p" && echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts && node "$GUIDE" codecheck > /dev/null 2>&1) || true
-edit_review 'const last = new Map(); for (const r of rows) if (r.where === "scripts/inspect.ts") last.set(r.record || r.recipe + r.step, r); for (const { fingerprint, ...fresh } of last.values()) rows.push(fresh)'
+edit_review 'const last = new Map(); for (const r of rows) if (r.where === "scripts/inspect.ts") last.set(r.record || r.recipe + r.step, r); for (const { fingerprint, ...fresh } of last.values()) rows.push({ ...fresh, listed: LISTED() })'
 if (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q 'stamped\.' "$TMP/out.txt"; then
   pass "codecheck counts a new comparison of a changed file, made after it was listed"
 else
@@ -509,13 +544,16 @@ expect_check_fails "a code review line with no note for no_code" \
 # ─────────────────────────────────────────────
 separator "the guide against itself"
 
-if (cd "$EXAMPLE" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -q '^OK: the guide was read against itself as it is now; 1 contradiction found, all resolved' "$TMP/out.txt"; then
+copy_example
+if (cd "$TMP/p" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -q '^OK: the guide was read against itself as it is now; 1 contradiction found, all resolved' "$TMP/out.txt"; then
   pass "contradictions accepts the example: read as it is now, every pair resolved"
 else
   fail "contradictions fails on the example:"; cat "$TMP/out.txt"
 fi
 expect_review_fails "a guide that was never read against itself" \
   ': > guide-work/contradictions.jsonl'
+expect_check_fails "a read that names no listing" \
+  'echo "{\"read\": true, \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> guide-work/contradictions.jsonl'
 expect_review_fails "a contradiction that is still open" \
   'echo "{\"a\": \"6.2.1\", \"b\": \"rule:listCustomers.1\", \"what\": \"two page sizes\", \"resolved\": null, \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> guide-work/contradictions.jsonl'
 expect_review_fails "a record changed after the guide was last read against itself" \
@@ -525,8 +563,21 @@ copy_example
 edit_record lifecycle.jsonl 10.3.1 'r.statement = "The status page lists the API and the dashboard, with a feed at /history.rss"'
 (cd "$TMP/p" && node "$GUIDE" write > /dev/null)
 if ! (cd "$TMP/p" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -qF '1 record or recipe changed since the guide was last read against itself: 10.3.1' "$TMP/out.txt" \
-  && echo '{"read": true, "reader": "r", "date": "2026-12-24"}' >> "$TMP/p/guide-work/contradictions.jsonl" && (cd "$TMP/p" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -qF '1 read stamped' "$TMP/out.txt"; then
+  && echo "{\"read\": true, \"listed\": \"$(last_listing contradictions-listed.json)\", \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> "$TMP/p/guide-work/contradictions.jsonl" && (cd "$TMP/p" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -qF '1 read recorded' "$TMP/out.txt"; then
   pass "contradictions names what changed since the last read, and a new read clears it"
+else
+  fail "contradictions does not follow a changed record:"; cat "$TMP/out.txt"
+fi
+
+# A record changes after the listing the reader worked from: the read does not cover the change.
+copy_example
+(cd "$TMP/p" && node "$GUIDE" contradictions > /dev/null)
+ID="$(last_listing contradictions-listed.json)"
+edit_record lifecycle.jsonl 10.3.1 'r.statement = "The status page lists the API and the dashboard, with a feed at /history.rss"'
+(cd "$TMP/p" && node "$GUIDE" write > /dev/null)
+echo "{\"read\": true, \"listed\": \"$ID\", \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> "$TMP/p/guide-work/contradictions.jsonl"
+if ! (cd "$TMP/p" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -qF '1 read recorded' "$TMP/out.txt" && grep -qF 'changed since the guide was last read against itself: 10.3.1' "$TMP/out.txt"; then
+  pass "a read counts for the guide as it was listed, not as it is when the read is recorded"
 else
   fail "contradictions does not follow a changed record:"; cat "$TMP/out.txt"
 fi

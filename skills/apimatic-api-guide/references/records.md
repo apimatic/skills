@@ -89,7 +89,7 @@ One JSON file per goal in `guide-work/recipes/<nn>-<goal>.json`, lower case with
 | `code` | Per language, the code files under `src/guide/code/<language>/` that implement it |
 | `evidence`, `sources` | As on a record. A recipe that was run in the sandbox has a `live` source |
 
-Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such record names a recipe that exists. One more item 7.9 record carries `fields.not_served`, the goals the API cannot serve: a list of `{"goal": what the user wants, "instead": the nearest thing the API supports}`. When you found none, write no such record, and add `"nothing_unserved": "<how you looked>"` to the item 7.9 line of `applies.jsonl`.
+Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such record names a recipe that exists. One more item 7.9 record carries `fields.not_served`, the goals the API cannot serve: a list of `{"goal": what the user wants, "instead": the nearest thing the API supports}`, or of sentences that say both. When you found none, write no such record, and add `"nothing_unserved": "<how you looked>"` to the item 7.9 line of `applies.jsonl`.
 
 ## What `write` makes
 

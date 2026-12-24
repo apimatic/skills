@@ -11,11 +11,14 @@ Write the checks as small scripts under `guide-work/`, in the SDK's language. Th
 3. **Environments.** The SDK must have a setting that selects each environment of item 3.2. `facts` warns when the definition lists several servers and gives no environments.
 4. **Examples.** Decode the example of every response and every request body of the definition with the SDK's model for it. The SDK map (`sdk-map.md` in the plugin's SDK folder) names the model of each operation. No server is needed: read the examples from the definition, or from the stub files `apimatic mock generate` writes, one per operation (a stub wraps each date as `{"$dateTime": ...}`; unwrap it first). An example the SDK cannot decode means a schema and its own example disagree.
 
+5. **Updates.** `facts` warns when the body of a PATCH or PUT operation declares a default for a field. An SDK may send a declared default for a field the caller leaves out, so changing one field would reset the others. A default belongs on the create operation; on an update it is a fault of the definition.
+
 ## With a sandbox credential: real responses
 
 1. **Read sweep.** Ask for a key that holds every read permission; a narrower key leaves operations unchecked. Call every read operation once through the SDK: the list operations first, then each operation that takes an id, with ids the lists returned, for a few objects each. Guard the transport so that it refuses any method but GET and any host but the sandbox. For each call keep the operation, the path as the definition writes it, the status and, when the SDK cannot decode the answer, the path of each field and the type it got. Never keep values, and never keep an error's message or a called address: both hold ids. Save the result to `guide-work/live/read-sweep.json`.
 2. **Past events.** When the API can list past events, notifications or deliveries, pass every one through the SDK's event parser and count, per event type, how many are recognised. Simulated events are not enough: they can pass where real ones fail.
-3. Note which operations could not be checked, and why, in three lists: the key lacks the permission (401 or 403), the sandbox does not offer the operation, the account holds no object of that kind. The report names them, and the first list is a request to the user for a wider key.
+3. **Updates.** For each kind of object a recipe or a script changes, change one field of a test object through the SDK, read the object before and after, and compare every other field. A field that changed without being sent is a fault of the definition (most often a default, see above). Keep the names of the fields that changed, not their values.
+4. Note which operations could not be checked, and why, in three lists: the key lacks the permission (401 or 403), the sandbox does not offer the operation, the account holds no object of that kind. The report names them, and the first list is a request to the user for a wider key.
 
 A response or an event the SDK cannot read is a fault of the definition.
 
@@ -33,6 +36,7 @@ The fault is fixed in the definition. Do not record it as a fact, and do not wri
    - Make the change in `src/spec/`, run `apimatic plugin generate --force` so the plugin's SDK follows, then `guide.mjs facts`.
    - Run the check that showed the fault again, and keep its result beside the first as the proof.
    - Run `guide.mjs quotes` (a `spec` quote may have moved), type-check and test the code again, and run `assemble` again. `guide.mjs codecheck` and `guide.mjs blind` say what became stale.
+   - The SDK is generated on APIMatic's servers, and two generations from one definition can differ. After the last generation, compare the SDK in the plugin with the one you tested (`diff -r`); when a file differs, run the event check, the type-check and the tests again on the SDK the plugin now holds.
    - If the SDK is also published as a package, tell the user it must be published again. Do not publish it yourself.
 4. With a no: leave out the recipe step or the code the fault breaks, keep the entry in `spec-fixes.md` marked as declined, and name it in the report.
 
@@ -42,6 +46,7 @@ Faults seen often, and the change that fits:
 |---|---|
 | A field declared required is absent from real responses or events | Not required |
 | A field declared as never null comes back null | Allow null |
+| An update of one field changes others, and the update's body declares defaults | Remove the defaults from the update's schema |
 | Every webhook lists all event names in the field that names the event | Each webhook keeps only its own name |
 | Several servers, and the SDK has no setting for the environment | Declare the environments with APIMatic's server configuration extension (`x-server-configuration` under `info`) |
 | A filter is written as `name[operator]=value`, and the definition has one plain parameter | One parameter per operator the docs name |

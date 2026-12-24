@@ -116,7 +116,7 @@ Run `node <skill-dir>/scripts/guide.mjs items`. For each item, read its card and
 | 5.1 to 5.5, 6.1 to 6.7 | `references/items-calls-responses.md` |
 | 7.1 to 7.9 | `references/items-flows.md` |
 | 8.1 to 8.4, 9.1 to 9.3, 10.1 to 10.7 | `references/items-test-operate.md` |
-| 11.2 to 11.7, 12.6 | `references/items-working.md` |
+| 11.2 to 11.7, 12.6, 13.1 | `references/items-working.md` |
 
 Decide from the facts and the docs. Where they do not settle it, answer `unknown` with the question, and add the question to `guide-work/questions.md`. Some lines of a card can only be finished later: the permissions of each recipe in Step 6, the variables the code reads in Step 7.
 
@@ -151,7 +151,7 @@ Follow `references/adapters.md`: for each host in the plan, read its public docs
 
 ### Step 10: Compare the code with the records
 
-Code that type-checks and passes its tests can still do something else than the guide says. Follow *The code against the records* in `references/recipes-and-code.md`: an agent that wrote neither the records nor the code goes through every record the code should apply and every step of every recipe, for each language, and writes to `guide-work/code-review.jsonl` where the code applies it, that no code has to, or that the code contradicts it. Tests are code too: a test can assert the fault. Fix every contradiction in the code or in the record, and have the changed files compared again, until `node <skill-dir>/scripts/guide.mjs codecheck` prints `OK`. Expect two or three rounds, because a fix can bring a new fault. After the last fix, run every recipe whose code changed in the sandbox again.
+Code that type-checks and passes its tests can still do something else than the guide says. Follow *The code against the records* in `references/recipes-and-code.md`: an agent that wrote neither the records nor the code goes through every record the code should apply and every step of every recipe, for each language, and writes to `guide-work/code-review.jsonl` where the code applies it, that no code has to, or that the code contradicts it. Tests are code too: a test can assert the fault. Fix every contradiction in the code or in the record, and have the changed files compared again, until `node <skill-dir>/scripts/guide.mjs codecheck` prints `OK`. The rounds end when one brings no new fault. After the last fix, run every recipe whose code changed in the sandbox again.
 
 ### Step 11: Add the guide to the plugin
 

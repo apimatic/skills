@@ -63,13 +63,19 @@ A pattern never says how the API behaves. If the sentence would be false for ano
 
 ## When sources disagree
 
-Write one record with both sources and a `conflict` line naming them and which the record follows. A sandbox observation outweighs a statement; the page about the topic outweighs a general page; the newer dated page outweighs the older.
+Write one record with both sources and a `conflict` line naming them and which the record follows. A sandbox observation outweighs a statement; the page about the topic outweighs a general page; the newer dated page outweighs the older. Legal terms and a pricing page are not outranked by documentation, nor the other way round: when they disagree on what the user pays or owes, the record names both, follows neither, and the difference is a question for the provider.
 
 A definition that disagrees with the sandbox is different: the SDK is built from it, so the code cannot work until it is fixed. Do not record the fault as a fact, and do not work around it. Fix the definition and regenerate, as *When the definition is wrong* in `SKILL.md` says.
 
 ## Rules only the provider's site states
 
-The business rules are written from `src/spec/` and `src/content/` alone. A rule of one operation that only the provider's own site states (a page saved as a `web` source) would therefore be in neither place. Keep it in the guide: a record of the item whose flow it limits (7.4 for a rule about the provider's UI, 7.7 for one about access, 6.7 for one about two changes at once; 11.4 when no other item fits), with the operations in `scope` and the `web` source. Name it in `records` of every recipe that calls one of those operations, so an agent that follows the recipe meets it, and the code review compares the code with it.
+The business rules are written from `src/spec/` and `src/content/` alone. A rule of one operation that only the provider's own site states (a page saved as a `web` source) would therefore be in neither place. Keep it in the guide, as a record with the operations in `scope` and the `web` source:
+
+- When the rule is about a flow one of the items describes, it is a record of that item: 7.4 for a rule about the provider's UI, 7.7 for one about access, 6.7 for one about two changes at once.
+- Any other rule of a single call is a record of item 13.1, which is not an item of the taxonomy but the place for these rules. It is published in `operation-rules.md` and is not repeated in a guide skill. Never use item 11.4 for it: every guide skill repeats that item.
+- An error code for a condition the business rules already have is such a record too, of item 13.1, with the rule's id in `fields.rule` and the code in `fields.code`: the business rule cannot cite the page that names the code.
+
+Name the record in `records` of every recipe that calls one of its operations, so an agent that follows the recipe meets it, and the code review compares the code with it.
 
 Tell the user in the report how many such records there are. They belong in the project's docs: once the provider adds the page to `src/content/`, the business rules take the rule over and the record is removed.
 
@@ -81,7 +87,7 @@ Tell the user in the report how many such records there are. They belong in the 
 - **corrected:** the sources state it, but a field is wrong, or the fact is true and the record cites the wrong source. Give the right value of each field you change, whole;
 - **rejected:** the sources do not state it, or it restates an SDK skill, or it is a rule about one operation that the project's definition or docs state (that one belongs to the business rules).
 
-Write one line per record to `guide-work/review.jsonl`, then run `guide.mjs review`:
+Add one line per record to `guide-work/review.jsonl`, then run `guide.mjs review`:
 
 ```json
 {"id": "6.2.1", "verdict": "corrected", "reason": "The page says 100 at most, not 200.", "corrected": {"fields": {"default_page_size": 50, "max_page_size": 100}}}
@@ -93,7 +99,7 @@ A correction counts as wrong content when it changes what the record states (`st
 
 The second pass compares a record with its source. It cannot see two records that contradict each other, or a record that contradicts a recipe or a business rule: each can be right by its own source and an agent can still not follow both. So the guide is read against itself, by an agent that wrote none of the records where you can start one.
 
-1. Run `node <skill-dir>/scripts/guide.mjs contradictions`. It says what to read: everything the first time, afterwards the records and recipes that changed since the last read.
+1. Run `node <skill-dir>/scripts/guide.mjs contradictions`. It says what to read: everything the first time, afterwards the records and recipes that changed since the last read. It also prints the id of this listing, which the reader gets with its task.
 2. The reader reads every file under `src/guide/` except `code/`, and the business rules of the operations the recipes call (`business-rules/` in the plugin). On a later read it takes each changed record and recipe and reads it against the part it is in, the recipes, and the records its statement touches.
 3. For each pair of statements that cannot both be followed, it adds a line to `guide-work/contradictions.jsonl`. `a` and `b` are record ids, `recipe:<file name>` or `rule:<business rule id>`:
 
@@ -105,6 +111,12 @@ The second pass compares a record with its source. It cannot see two records tha
    - one side is wrong: correct or remove that record (a file of changes, `running-again.md`), or correct the business rule with its own skill;
    - both follow their sources, and the sources disagree: keep one record, and say in its `conflict` which sources disagree and which it follows (*When sources disagree*);
    - the sources do not settle it: it is a question for the provider. `resolved` stays `null` until the answer is in, and `check --final` refuses the guide meanwhile.
-5. When the records are changed and `write` has run, the reader checks each changed record once more against the rest, adds `{"read": true, "reader": "...", "date": "..."}` to the file, and runs `guide.mjs contradictions` again. It stamps the read with the guide as it is at that moment.
+5. After every read, whether or not it found a pair, the reader adds `{"read": true, "listed": "<the id>", "reader": "...", "date": "..."}` to the file. `guide.mjs contradictions` records the read with the guide as it was at that listing, so every record changed since, the resolutions included, is listed for the next read. The reads end when one finds no pair and nothing has changed since its listing.
+
+What counts as a pair:
+
+- An adapter that is stricter than the general text is not a contradiction when the general text points to the adapter.
+- Two facts that differ are a pair also when both lead to the same action: one of them is wrong.
+- One record can contradict itself. Write it with `a` equal to `b`.
 
 A record that changes later, in the code review or after a blind run, is read again the same way: `check --final` refuses the guide while a record or a recipe changed after the last read.

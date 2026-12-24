@@ -26,10 +26,10 @@ Never edit a records file by hand while another agent may be writing to it. Each
 
 Then run `node <skill-dir>/scripts/guide.mjs change guide-work/changes/*.jsonl`. It applies all of the files together or nothing: two changes to the same field of one record are refused, and so is a result that is not a valid record. Keep the files; they are the history of the run.
 
-New records need no changes file. Each agent appends them, without an id, to a records file of its own (`guide-work/records/<group>-<run>.jsonl`), and `write` gives the ids.
+New records need no changes file. Each agent appends them, without an id, to a records file of its own (`guide-work/records/<group>-<run>.jsonl`), and `write` gives the ids. Before `write`, you merge these files: agents that read different pages write the same fact twice, and a record that repeats a business rule is not a record. A duplicate is cheap to delete while it has no id; once it has one it can only be removed.
 
 ## Working files of earlier runs
 
 - `blind-tests.jsonl`, `code-review.jsonl` and `contradictions.jsonl` keep every line. Only the newest line of a recipe, a record or a step is judged, so an old line never has to be removed or rewritten, also when this skill has since renamed a criterion.
-- `review.jsonl` and `sample.jsonl` are of one second pass. Move them to `guide-work/runs/<date>/` before the next `sample`.
+- `review.jsonl` keeps every verdict. `review` marks each one it applies and never applies it twice, so a later pass adds its lines to the same file.
 - Scripts an agent writes for one run go to a folder of its own, `guide-work/scratch/<group>/`. Two agents that share a folder overwrite each other's files.
