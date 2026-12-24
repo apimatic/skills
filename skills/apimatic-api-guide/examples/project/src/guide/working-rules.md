@@ -1,6 +1,6 @@
 # Example Billing: Working rules
 
-How an agent works with this API: when to stop and ask, inputs to ask for, fixed messages, rules and scripts. Written from records by `guide.mjs write`; each line ends with its evidence, its sources and its id.
+How an agent works with this API: inputs to ask for, fixed messages, rules and scripts. Written from records by `guide.mjs write`; each line ends with its evidence, its sources and its id.
 
 ## 11.2 Ask the user for business inputs
 

@@ -114,14 +114,15 @@ for ref in $(grep -ohE "(references|scripts)/[a-z-]+\.(md|mjs)" "$SKILL_DIR/SKIL
 done
 
 # The skill keeps to the limits it sets for a guide: 5,000 tokens for SKILL.md and 4,000 for any other file,
-# estimated as characters divided by four.
-if [ "$(wc -c < "$SKILL_DIR/SKILL.md")" -le 20000 ]; then
+# estimated as characters divided by four. Carriage returns do not count: git adds them on Windows.
+size_of() { tr -d '\r' < "$1" | wc -c; }
+if [ "$(size_of "$SKILL_DIR/SKILL.md")" -le 20000 ]; then
   pass "SKILL.md is within 5,000 tokens"
 else
-  fail "SKILL.md is over 5,000 tokens (about $(( $(wc -c < "$SKILL_DIR/SKILL.md") / 4 )))"
+  fail "SKILL.md is over 5,000 tokens (about $(( $(size_of "$SKILL_DIR/SKILL.md") / 4 )))"
 fi
 for f in "$SKILL_DIR"/references/*.md; do
-  if [ "$(wc -c < "$f")" -le 16000 ]; then
+  if [ "$(size_of "$f")" -le 16000 ]; then
     pass "references/$(basename "$f") is within 4,000 tokens"
   else
     fail "references/$(basename "$f") is over 4,000 tokens: split it"
@@ -335,6 +336,13 @@ if (cd "$TMP/p" && node "$GUIDE" write > "$TMP/out.txt" 2>&1) && [ -f "$TMP/p/sr
   && [ -f "$TMP/p/src/guide/responses-6.3-1.md" ] && [ -f "$TMP/p/src/guide/responses-6.3-2.md" ] && [ ! -f "$TMP/p/src/guide/responses-6.3.md" ] && grep -qF 'responses-6.3-2.md`: 6.3 Recover from errors, part 2 of' "$TMP/p/src/guide/responses.md" \
   && [ "$(wc -c < "$TMP/p/src/guide/responses-6.3-1.md")" -le 16000 ] && ! grep -q '^warning: responses' "$TMP/out.txt"; then
   pass "write splits a part over its limit by item, and an item over the limit into numbered parts"
+  make_plugin
+  SKILL_OUT="$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md"
+  if (cd "$TMP/p" && node "$GUIDE" assemble --draft --plugin "$TMP/plugin" > "$TMP/out.txt" 2>&1) && grep -qE '^- `api-guide/responses\.md`: .' "$SKILL_OUT" && ! grep -qE '^- `api-guide/[^`]*`: *$' "$SKILL_OUT" && ! grep -qF 'responses-6.3-1.md' "$SKILL_OUT"; then
+    pass "the guide skill lists a split part once, with its purpose, and not its numbered files"
+  else
+    fail "the guide skill lists the numbered files of a split part, or a file with no purpose:"; cat "$TMP/out.txt"; grep -F 'api-guide/' "$SKILL_OUT"
+  fi
 else
   fail "write does not split a part over its limit:"; cat "$TMP/out.txt"
 fi
@@ -416,7 +424,8 @@ fi
 # ─────────────────────────────────────────────
 separator "the code against the records"
 
-if (cd "$EXAMPLE" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 15 records and recipe steps compared with the code, none contradicted' "$TMP/out.txt"; then
+copy_example
+if (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 15 records and recipe steps compared with the code, none contradicted' "$TMP/out.txt"; then
   pass "codecheck accepts the example: every record the code should apply is compared"
 else
   fail "codecheck fails on the example:"; cat "$TMP/out.txt"
@@ -444,7 +453,7 @@ expect_review_fails() {
 expect_review_fails "a record that was not compared with the code" \
   'edit_review "rows = rows.filter((r) => r.record !== \"6.5.1\")"'
 expect_review_fails "a record the code contradicts" \
-  'edit_review "rows.push({ record: \"3.2.1\", language: \"typescript\", verdict: \"contradicted\", where: \"templates/client.ts\", note: \"falls back to the sandbox when the variable is unset\", reviewer: \"r\", date: \"2026-12-24\" })" && node "$GUIDE" codecheck > /dev/null 2>&1 || true'
+  'node "$GUIDE" codecheck > /dev/null; edit_review "rows.push({ record: \"3.2.1\", language: \"typescript\", verdict: \"contradicted\", where: \"templates/client.ts\", note: \"falls back to the sandbox when the variable is unset\", reviewer: \"r\", date: \"2026-12-24\" })" && node "$GUIDE" codecheck > /dev/null 2>&1 || true'
 expect_review_fails "a comparison made before its code file changed" \
   'echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts'
 expect_review_fails "a recipe step that was not compared with the code" \
@@ -457,11 +466,39 @@ expect_review_fails "a comparison that was never stamped" \
   'edit_review "rows.forEach((r) => { if (r.record === \"6.2.1\") delete r.fingerprint; })"'
 
 copy_example
+(cd "$TMP/p" && node "$GUIDE" codecheck > /dev/null)
 edit_review 'rows.forEach((r) => { if (r.record === "6.2.1") delete r.fingerprint; })'
 if (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF '1 line stamped.' "$TMP/out.txt" && (cd "$TMP/p" && node "$GUIDE" check --final > /dev/null 2>&1); then
   pass "codecheck stamps a new line, and check --final then accepts it"
 else
   fail "codecheck does not stamp a new line:"; cat "$TMP/out.txt"
+fi
+
+# The reviewer compares inspect.ts, the author changes it, and only then runs codecheck: the line says nothing about
+# the file as it is now. The same for a changed record, and for a line written before any codecheck listed the work.
+late_line() {
+  local label="$1" before="$2" change="$3"
+  copy_example
+  (cd "$TMP/p" && eval "$before")
+  edit_review 'const old = rows.find((r) => r.where === "scripts/inspect.ts" && r.record); const { fingerprint, ...fresh } = old; rows.push(fresh)'
+  (cd "$TMP/p" && eval "$change")
+  if ! (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF '1 new line not counted' "$TMP/out.txt" && ! grep -q 'stamped\.' "$TMP/out.txt" && grep -q 'to compare again' "$TMP/out.txt" \
+    && ! (cd "$TMP/p" && node "$GUIDE" codecheck > /dev/null 2>&1) && ! (cd "$TMP/p" && node "$GUIDE" check --final > /dev/null 2>&1); then
+    pass "codecheck does not count $label"
+  else
+    fail "codecheck counts $label:"; cat "$TMP/out.txt"
+  fi
+}
+late_line "a comparison whose file changed before the line was stamped" 'node "$GUIDE" codecheck > /dev/null' 'echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts'
+late_line "a comparison made before codecheck listed the work" ':' ':'
+
+copy_example
+(cd "$TMP/p" && echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts && node "$GUIDE" codecheck > /dev/null 2>&1) || true
+edit_review 'const last = new Map(); for (const r of rows) if (r.where === "scripts/inspect.ts") last.set(r.record || r.recipe + r.step, r); for (const { fingerprint, ...fresh } of last.values()) rows.push(fresh)'
+if (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q 'stamped\.' "$TMP/out.txt"; then
+  pass "codecheck counts a new comparison of a changed file, made after it was listed"
+else
+  fail "codecheck refuses a new comparison of a changed file:"; cat "$TMP/out.txt"
 fi
 
 expect_check_fails "a code review line that names a file that does not exist" \

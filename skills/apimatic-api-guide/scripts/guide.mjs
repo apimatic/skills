@@ -15,7 +15,8 @@
 //                                        --final also requires the code review, the read for
 //                                        contradictions and the blind runs
 //   node guide.mjs assemble --plugin <dir>            add src/guide/ to a generated Context Plugin
-//   node guide.mjs codecheck             stamp guide-work/code-review.jsonl and list the records still to compare with the code
+//   node guide.mjs codecheck             stamp guide-work/code-review.jsonl, list the records still to compare with the code, and
+//                                        note in code-review-listed.json what the records and files said at that moment
 //   node guide.mjs contradictions        what changed since the guide was last read against itself; stamp a new read
 //   node guide.mjs blind [<record id>...]             which blind runs are still needed, with their fingerprints
 //
@@ -94,7 +95,7 @@ const HOMES = {
   'testing.md': ['Testing', 'Checks before a call runs, test data, simulated events, automated tests and the first real call.'],
   'go-live.md': ['Go live', 'Moving to production: the steps, the variables and addresses, and provider reviews.'],
   'operate.md': ['Operate', 'Changes and migrations, provider status, debugging, rotating and removing credentials, usage and cost.'],
-  'working-rules.md': ['Working rules', 'How an agent works with this API: when to stop and ask, inputs to ask for, fixed messages, rules and scripts.'],
+  'working-rules.md': ['Working rules', 'How an agent works with this API: inputs to ask for, fixed messages, rules and scripts.'],
 };
 
 // Sizes are estimates: characters divided by four. The limits are starting values.
@@ -1205,8 +1206,15 @@ function codeReviewStatus(prj, work, rendered, stamp) {
   const code = (lang, where) => (where ? readText(path.join(prj.out, 'code', lang, where)).replace(/\r\n/g, '\n') : `files:${codeFiles(prj, lang).map((c) => c.name).sort().join('|')}`);
   const subject = (v) => (v.recipe !== undefined ? JSON.stringify(recipes.get(v.recipe).r.steps[v.step - 1]) : recordFingerprint(byId.get(v.record)));
   const print = (v) => hash(subject(v) + code(v.language, v.verdict === 'no_code' ? null : v.where));
+  // A reviewer compares what the last codecheck listed. What the records, steps and files said then is kept, and a
+  // new line is stamped as current only when what it compared still says the same: a file changed between the
+  // comparison and this run would otherwise count as compared.
+  const listedFile = path.join(prj.work, 'code-review-listed.json');
+  const listed = isFile(listedFile) ? JSON.parse(readText(listedFile)) : {};
+  const part = (v) => ({ [`subject:${v.recipe !== undefined ? `${v.recipe}#${v.step}` : v.record}`]: hash(subject(v)), [`${v.language}:${v.verdict === 'no_code' ? '' : v.where}`]: hash(code(v.language, v.verdict === 'no_code' ? null : v.where)) });
+  const asListed = (v) => Object.entries(part(v)).every(([k, h]) => listed[k] === h);
   const keyOf = (v) => (v.recipe !== undefined ? `recipe:${v.recipe}#${v.step}|${v.language}` : `${v.record}|${v.language}`);
-  let stamped = 0; const good = [];
+  let stamped = 0; let late = 0; const good = [];
   for (const x of rows) {
     const v = x.r; const p = (msg) => errors.push(`code-review.jsonl line ${x.line + 1}: ${msg}`);
     if (v.recipe !== undefined) {
@@ -1220,10 +1228,10 @@ function codeReviewStatus(prj, work, rendered, stamp) {
     if (v.verdict !== 'applied' && !oneLine(v.note)) p('needs "note", one line: why no code has to apply it, or how the code contradicts it');
     if (!oneLine(v.reviewer)) p('needs "reviewer", who compared them');
     if (!isDate(v.date)) p('needs "date" as YYYY-MM-DD');
-    if (stamp && !v.fingerprint) { v.fingerprint = print(v); stamped++; }
+    if (stamp && !v.fingerprint) { if (asListed(v)) { v.fingerprint = print(v); stamped++; } else { v.fingerprint = 'not-as-listed'; late++; } }
     good.push(v);
   }
-  if (stamp && stamped && errors.length === 0) fs.writeFileSync(file, `${rows.map((x) => JSON.stringify(x.r)).join('\n')}\n`);
+  if (stamp && (stamped || late) && errors.length === 0) fs.writeFileSync(file, `${rows.map((x) => JSON.stringify(x.r)).join('\n')}\n`);
   const last = new Map();
   for (const v of good) last.set(keyOf(v), v);
   let reviewed = 0;
@@ -1231,6 +1239,7 @@ function codeReviewStatus(prj, work, rendered, stamp) {
     const v = last.get(key);
     const state = !v ? 'not compared with the code yet'
       : !v.fingerprint ? 'not stamped yet: run "guide.mjs codecheck"'
+        : v.fingerprint === 'not-as-listed' ? 'to compare again: it or the file changed between the last "codecheck" and this one, or "codecheck" did not run before the comparison'
         : v.fingerprint !== print(v) ? (v.verdict === 'no_code' ? 'stale: it was "no_code", and it or the list of code files changed since' : 'stale: it or the file changed after it was compared')
           : v.verdict === 'contradicted' ? `the code contradicts it (${v.where}): ${v.note}` : null;
     if (state) needed.push(`${label}: ${state}`); else reviewed++;
@@ -1239,7 +1248,17 @@ function codeReviewStatus(prj, work, rendered, stamp) {
     for (const r of codeRecords(work, rendered)) judge(`${r.id} (${LANGUAGES[lang] || lang})`, `${r.id}|${lang}`);
     for (const x of work.recipes) if ([].concat(x.r.code?.[lang] || []).length) x.r.steps.forEach((_, k) => judge(`recipe ${x.id} step ${k + 1} (${LANGUAGES[lang] || lang})`, `recipe:${x.id}#${k + 1}|${lang}`));
   }
-  return { errors, needed, stamped, reviewed };
+  if (stamp && errors.length === 0) {
+    const now = {};
+    for (const lang of rendered.langs) {
+      now[`${lang}:`] = hash(code(lang, null));
+      for (const c of codeFiles(prj, lang)) now[`${lang}:${c.name}`] = hash(code(lang, c.name));
+    }
+    for (const r of codeRecords(work, rendered)) now[`subject:${r.id}`] = hash(subject({ record: r.id }));
+    for (const x of work.recipes) x.r.steps.forEach((_, k) => { now[`subject:${x.id}#${k + 1}`] = hash(subject({ recipe: x.id, step: k + 1 })); });
+    fs.writeFileSync(listedFile, `${JSON.stringify(now, null, 1)}\n`);
+  }
+  return { errors, needed, stamped, late, reviewed };
 }
 
 function cmdCodecheck(prj) {
@@ -1249,6 +1268,7 @@ function cmdCodecheck(prj) {
   const st = codeReviewStatus(prj, work, renderGuide(prj, api, work, applies), true);
   st.errors.forEach((e) => console.error(`error: ${e}`));
   if (st.stamped) console.log(`${plural(st.stamped, 'line')} stamped.`);
+  if (st.late) console.log(`${plural(st.late, 'new line')} not counted: what it compared is not what the last codecheck listed.`);
   st.needed.forEach((n) => console.log(`needed: ${n}`));
   if (st.errors.length || st.needed.length) { console.log(`${st.reviewed} compared, ${st.needed.length} still needed.`); process.exit(1); }
   console.log(`OK: ${st.reviewed} records and recipe steps compared with the code, none contradicted.`);
@@ -1413,7 +1433,7 @@ function languageSkill(prj, api, work, rendered, lang, slug) {
   section('Messages to the user', '11.3', 'Use the wording in `api-guide/working-rules.md` at the moments below.');
   section('SDK skills to load', '11.7');
   section('Rules', '11.4', 'These rules win over anything above that conflicts with them.');
-  out.push('## Where the facts are', '', ...Object.entries(rendered.files).filter(([n]) => !n.includes('/') && n !== 'index.md' && !/-\d+\.\d+\.md$/.test(n)).map(([n]) => `- \`api-guide/${n}\`: ${HOMES[n]?.[1] ?? ''}`), ...(rendered.hosts.length ? [`- \`api-guide/adapters/\`: ${rendered.hosts.join(', ')}`] : []), '');
+  out.push('## Where the facts are', '', ...Object.entries(rendered.files).filter(([n]) => !n.includes('/') && n !== 'index.md' && !/-\d+\.\d+(-\d+)?\.md$/.test(n)).map(([n]) => `- \`api-guide/${n}\`: ${HOMES[n]?.[1] ?? ''}`), ...(rendered.hosts.length ? [`- \`api-guide/adapters/\`: ${rendered.hosts.join(', ')}`] : []), '');
   return { name, text: out.join('\n') };
 }
 

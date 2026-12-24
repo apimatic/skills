@@ -1,0 +1,2 @@
+# The skill measures its own files and compares generated ones, so they keep the same line endings everywhere.
+skills/apimatic-api-guide/** text=auto eol=lf
