@@ -100,6 +100,10 @@ Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such
 
 Each record becomes one line: the statement, then its evidence, its sources and its id, with the fields beneath it.
 
+## Blind runs
+
+`guide-work/blind-tests.jsonl` holds one line per blind run, in the two forms `blind-tests.md` gives. It is a working file: nothing of it is published.
+
 ## Sizes
 
 Sizes are estimates: characters divided by four.

@@ -294,6 +294,70 @@ else
 fi
 
 # ─────────────────────────────────────────────
+separator "blind runs"
+
+if (cd "$EXAMPLE" && node "$GUIDE" blind > "$TMP/out.txt" 2>&1) && grep -q '^OK: every recipe has a passing blind run' "$TMP/out.txt" && (cd "$EXAMPLE" && node "$GUIDE" check --final > "$TMP/out.txt" 2>&1); then
+  pass "the example has a passing blind run for its recipe and five questions, and check --final accepts it"
+else
+  fail "blind or check --final fails on the example:"; cat "$TMP/out.txt"
+fi
+
+# A copy of the example with one change, then `guide.mjs check --final`; it must fail, and plain `check` must pass.
+expect_final_fails() {
+  local label="$1" change="$2"
+  copy_example
+  (cd "$TMP/p" && eval "$change")
+  if (cd "$TMP/p" && node "$GUIDE" check > /dev/null 2>&1) && ! (cd "$TMP/p" && node "$GUIDE" check --final > "$TMP/out.txt" 2>&1); then
+    pass "check --final rejects $label"
+  else
+    fail "check --final accepts $label, or plain check fails:"; cat "$TMP/out.txt"
+  fi
+}
+# Change the copy's blind runs: a JavaScript expression on `runs`, the parsed lines.
+edit_blind() {
+  node -e '
+    const fs = require("fs"); const [file, expr] = process.argv.slice(1);
+    let runs = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); eval(expr);
+    fs.writeFileSync(file, runs.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  ' "$TMP/p/guide-work/blind-tests.jsonl" "$1"
+}
+
+expect_final_fails "a recipe with no blind run" \
+  'edit_blind "runs = runs.filter((r) => r.kind !== \"recipe\")"'
+expect_final_fails "a recipe whose newest blind run failed" \
+  'edit_blind "runs.push({ ...runs[0], verdict: \"fail\", criteria: { ...runs[0].criteria, opened_recipe: false }, findings: [\"It never opened the recipe.\"] })"'
+expect_final_fails "fewer passing questions than five parts" \
+  'edit_blind "runs = runs.filter((r) => r.record !== \"6.2.1\")"'
+expect_final_fails "a question whose record changed after it was asked" \
+  'edit_record calls-responses.jsonl 6.2.1 "r.fields.max_page_size = 100" && node "$GUIDE" write > /dev/null'
+
+copy_example
+edit_recipe 'r.steps[0].check = "201 with the id of the new customer"'
+(cd "$TMP/p" && node "$GUIDE" write > /dev/null)
+if (cd "$TMP/p" && node "$GUIDE" blind > "$TMP/out.txt" 2>&1); then
+  fail "a blind run still counts after its recipe changed"
+elif grep -qF 'stale: the recipe or its code changed after the run' "$TMP/out.txt"; then
+  pass "a blind run is stale once its recipe changes"
+else
+  fail "blind does not say the run is stale:"; cat "$TMP/out.txt"
+fi
+
+copy_example
+echo "// purpose: Builds the one SDK client the app uses, on the server only. Changed." > "$TMP/p/src/guide/code/typescript/templates/client.ts"
+if (cd "$TMP/p" && node "$GUIDE" blind > "$TMP/out.txt" 2>&1); then
+  fail "a blind run still counts after the recipe's code changed"
+else
+  pass "a blind run is stale once the recipe's code changes"
+fi
+
+expect_check_fails "a blind run marked pass with a criterion false" \
+  'edit_blind "runs[0].criteria.typecheck_passed = false"'
+expect_check_fails "a blind run whose transcript is missing" \
+  'rm guide-work/blind-tests/questions.md'
+expect_check_fails "a failed blind run with no findings" \
+  'edit_blind "runs[0].verdict = \"fail\"; runs[0].criteria.opened_index = false"'
+
+# ─────────────────────────────────────────────
 separator "assemble"
 
 make_plugin

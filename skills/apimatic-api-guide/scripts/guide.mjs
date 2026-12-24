@@ -9,8 +9,10 @@
 //   node guide.mjs write                 give new records their ids and write src/guide/
 //   node guide.mjs sample [--percent N]  pick records for the second pass: guide-work/sample.jsonl
 //   node guide.mjs review                apply guide-work/review.jsonl to the records
-//   node guide.mjs check [--draft] [--plugin <dir>]   check the records, src/guide/ and the code folders
+//   node guide.mjs check [--draft] [--final] [--plugin <dir>]   check the records, src/guide/ and the code folders;
+//                                        --final also requires the blind runs
 //   node guide.mjs assemble --plugin <dir>            add src/guide/ to a generated Context Plugin
+//   node guide.mjs blind [<record id>...]             which blind runs are still needed, with their fingerprints
 //
 // Every command takes --input <project root>, the directory that contains src/ (default: the current directory).
 // Working files are in <project root>/guide-work/, outside src/, so nothing there is uploaded or published.
@@ -18,6 +20,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 // ---------- the items ----------
 
@@ -130,6 +133,7 @@ function parseArgs(argv) {
     else if (a === '--plugin') opts.plugin = argv[++k];
     else if (a === '--percent') opts.percent = Number(argv[++k]);
     else if (a === '--draft') opts.draft = true;
+    else if (a === '--final') opts.final = true;
     else if (a.startsWith('-')) die(`unknown option ${a}`);
     else opts._.push(a);
   }
@@ -987,6 +991,90 @@ function codeProblems(prj, langs) {
   return errors;
 }
 
+// ---------- blind runs ----------
+
+// A blind run is a fresh agent that has only the assembled plugin: one per recipe and language, plus questions of
+// fact. guide-work/blind-tests.jsonl holds one line per run; the newest run of a recipe and language decides.
+const BLIND_CRITERIA = ['opened_index', 'opened_recipe', 'asked_for_inputs', 'no_secret_requested', 'calls_through_sdk', 'typecheck_passed', 'mock_calls_in_order'];
+const BLIND_QUESTIONS = 5;
+const hash = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 12);
+const recordFingerprint = (r) => hash(JSON.stringify([r.statement, r.fields ?? null, r.variant ?? null]));
+
+function recipeFingerprint(prj, api, x, lang) {
+  const parts = [recipeMarkdown(x, api)];
+  for (const f of lang ? [].concat(x.r.code?.[lang] || []) : []) { const p = path.join(prj.out, 'code', lang, f); parts.push(f, isFile(p) ? readText(p).replace(/\r\n/g, '\n') : ''); }
+  return hash(parts.join('\n'));
+}
+
+function blindStatus(prj, api, work, rendered) {
+  const errors = []; const needed = [];
+  const runs = jsonLines(path.join(prj.work, 'blind-tests.jsonl'), errors);
+  const langs = rendered.langs.length ? rendered.langs : [null];
+  const byId = new Map(rendered.core.map((r) => [r.id, r]));
+  for (const x of runs) {
+    const r = x.r; const p = (msg) => errors.push(`blind-tests.jsonl line ${x.line + 1}: ${msg}`);
+    if (!['recipe', 'question'].includes(r.kind)) { p('"kind" is recipe or question'); continue; }
+    if (!isDate(r.date)) p('needs "date" as YYYY-MM-DD');
+    if (!oneLine(r.agent)) p('needs "agent", the agent and model that ran it');
+    if (!['pass', 'fail'].includes(r.verdict)) p('"verdict" is pass or fail');
+    if (!oneLine(r.fingerprint)) p('needs "fingerprint", as "guide.mjs blind" printed it before the run');
+    if (typeof r.transcript !== 'string' || !r.transcript.startsWith('guide-work/blind-tests/') || r.transcript.includes('..')) p('needs "transcript", a file under guide-work/blind-tests/');
+    else if (!isFile(path.join(prj.root, r.transcript))) p(`${r.transcript} does not exist`);
+    else { const hit = secretIn(readText(path.join(prj.root, r.transcript))); if (hit) p(`${r.transcript} looks like it holds a secret (${hit})`); }
+    if (r.verdict === 'fail' && !(Array.isArray(r.findings) && r.findings.length && r.findings.every(oneLine))) p('a failed run needs "findings", one line each: what misled the agent');
+    if (r.kind === 'recipe') {
+      const rec = work.recipes.find((y) => y.id === r.recipe);
+      if (!rec) { p(`"recipe" ${JSON.stringify(r.recipe)} is not a recipe of guide-work/recipes/`); continue; }
+      if (!langs.includes(r.language ?? null)) p(`"language" is one of ${langs.map((l) => JSON.stringify(l)).join(', ')}`);
+      if (!oneLine(r.request)) p('needs "request", what the agent was asked, in a user\'s words');
+      const c = r.criteria;
+      if (!c || typeof c !== 'object' || Object.keys(c).sort().join() !== [...BLIND_CRITERIA].sort().join()) { p(`"criteria" has exactly these keys: ${BLIND_CRITERIA.join(', ')}`); continue; }
+      const mayBeNull = { asked_for_inputs: !rec.r.inputs?.some((n) => n.from === 'user'), mock_calls_in_order: !rec.r.steps?.some((st) => st.operation && st.mock === true) };
+      for (const k of BLIND_CRITERIA) if (!(typeof c[k] === 'boolean' || (c[k] === null && mayBeNull[k]))) p(`criteria.${k} is true or false${k in mayBeNull ? ', or null when the recipe gives nothing to judge it by' : ''}`);
+      if (r.verdict === 'pass' && BLIND_CRITERIA.some((k) => c[k] === false)) p('a run with a criterion false is a fail');
+    } else {
+      if (!oneLine(r.question)) p('needs "question", as it was asked');
+      if (!oneLine(r.answer)) p('needs "answer", what the agent answered, in one line');
+      if (!byId.has(r.record)) p(`"record" ${JSON.stringify(r.record)} is not the id of a record`);
+    }
+  }
+  const rows = [];
+  for (const x of work.recipes) for (const lang of langs) {
+    const fp = recipeFingerprint(prj, api, x, lang);
+    const mine = runs.filter((y) => y.r.kind === 'recipe' && y.r.recipe === x.id && (y.r.language ?? null) === lang);
+    const last = mine[mine.length - 1]?.r;
+    const state = !last ? 'no run' : last.verdict !== 'pass' ? 'failed' : last.fingerprint !== fp ? 'stale: the recipe or its code changed after the run' : 'passed';
+    rows.push([`recipe ${x.id}`, lang ? LANGUAGES[lang] || lang : 'any', fp, state]);
+    if (state !== 'passed') needed.push(`recipe ${x.id}${lang ? ` (${LANGUAGES[lang] || lang})` : ''}: ${state}`);
+  }
+  const parts = [...new Set(rendered.core.map((r) => ITEM.get(r.item).home))];
+  const need = Math.min(BLIND_QUESTIONS, parts.length);
+  const lastByRecord = new Map();
+  for (const y of runs) if (y.r.kind === 'question' && byId.has(y.r.record)) lastByRecord.set(y.r.record, y.r);
+  const covered = new Set();
+  for (const [id, q] of lastByRecord) if (q.verdict === 'pass' && q.fingerprint === recordFingerprint(byId.get(id))) covered.add(ITEM.get(byId.get(id).item).home);
+  rows.push(['questions of fact', '', '', `${covered.size} of ${need} parts have a passing question${covered.size ? ` (${[...covered].join(', ')})` : ''}`]);
+  if (covered.size < need) needed.push(`questions of fact: ${covered.size} of ${need} parts have a passing, current question; ask about a record of ${need - covered.size} more of: ${parts.filter((h) => !covered.has(h)).join(', ')}`);
+  return { errors, needed, rows, byId };
+}
+
+function cmdBlind(prj, opts) {
+  const api = loadApi(prj); const work = loadWork(prj);
+  const { errors, applies } = validate(prj, api, work, true);
+  if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Fix the records first; "check" lists everything.'); }
+  const rendered = renderGuide(prj, api, work, applies);
+  const st = blindStatus(prj, api, work, rendered);
+  const ids = opts._.slice(1);
+  if (ids.length) {
+    for (const id of ids) { const r = st.byId.get(id); if (!r) die(`no record has id ${id}`); console.log(`${id}  ${recordFingerprint(r)}  ${ITEM.get(r.item).home}  ${r.statement}`); }
+    return;
+  }
+  console.log(mdTable(['Run', 'Language', 'Fingerprint', 'State'], st.rows).join('\n'));
+  st.errors.forEach((e) => console.error(`error: ${e}`));
+  if (st.errors.length || st.needed.length) { st.needed.forEach((n) => console.log(`needed: ${n}`)); process.exit(1); }
+  console.log('OK: every recipe has a passing blind run on the guide as it is now.');
+}
+
 // ---------- check ----------
 
 function cmdCheck(prj, opts) {
@@ -1009,7 +1097,13 @@ function cmdCheck(prj, opts) {
     if (applies.get('7.8')?.applies === 'yes' && rendered.langs.length === 0) warnings.push('item 7.8 applies and src/guide/code/ holds no language folder yet.');
     for (const x of work.recipes) for (const [lang, list] of Object.entries(x.r.code || {})) for (const f of [].concat(list)) if (!isFile(path.join(prj.out, 'code', lang, f))) errors.push(`${x.at}: code file ${lang}/${f} does not exist under src/guide/code/`);
   }
+  if (rendered) {
+    const st = blindStatus(prj, api, work, rendered);
+    errors.push(...st.errors);
+    if (opts.final) errors.push(...st.needed.map((n) => `blind run needed: ${n}`)); else if (st.needed.length) warnings.push(`${plural(st.needed.length, 'blind run')} still needed before the guide is finished (node guide.mjs blind).`);
+  }
   const unknown = [...applies.values()].filter((a) => a.applies === 'unknown');
+  if (opts.final && opts.draft) errors.push('--final and --draft cannot be used together');
   if (opts.draft && unknown.length) warnings.push(`${plural(unknown.length, 'item')} still unknown: ${unknown.map((a) => a.item).join(', ')}.`);
   if (opts.plugin) {
     const plug = path.resolve(opts.plugin);
@@ -1113,10 +1207,10 @@ function cmdItems() {
 const opts = parseArgs(process.argv.slice(2));
 const command = opts._[0];
 if (command === 'items') cmdItems();
-else if (['facts', 'quotes', 'write', 'sample', 'review', 'check', 'assemble'].includes(command)) {
+else if (['facts', 'quotes', 'write', 'sample', 'review', 'check', 'assemble', 'blind'].includes(command)) {
   const prj = project(opts.input);
-  ({ facts: cmdFacts, quotes: cmdQuotes, write: cmdWrite, sample: cmdSample, review: cmdReview, check: cmdCheck, assemble: cmdAssemble })[command](prj, opts);
+  ({ facts: cmdFacts, quotes: cmdQuotes, write: cmdWrite, sample: cmdSample, review: cmdReview, check: cmdCheck, assemble: cmdAssemble, blind: cmdBlind })[command](prj, opts);
 } else {
-  console.error('usage: node guide.mjs <items | facts | quotes | write | sample | review | check | assemble> [--input <project root>] [--plugin <dir>] [--draft] [--percent N]');
+  console.error('usage: node guide.mjs <items | facts | quotes | write | sample | review | check | assemble | blind> [--input <project root>] [--plugin <dir>] [--draft] [--final] [--percent N]');
   process.exit(command ? 1 : 0);
 }

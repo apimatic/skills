@@ -47,6 +47,7 @@ guide-work/                  your working files: outside src/, never uploaded or
   records/<name>.jsonl       one record per fact, with its sources
   recipes/<nn>-<goal>.json   one recipe per goal
   web/, live/                saved pages and sandbox evidence the records point to
+  blind-tests.jsonl          one line per blind run; transcripts in blind-tests/
   questions.md               what to ask the provider
 plugin/                      the generated plugin; `guide.mjs assemble` adds api-guide/ and the guide skills
 stubs/                       mock server stubs, for your tests only
@@ -67,7 +68,8 @@ The records are the source of `src/guide/`; the next run builds on them. Keep `g
 - About to say where the app's files go or in which order to build it → the guide gives facts, recipes and code; the project decides its structure
 - About to edit a `.md` file in `src/guide/`, or to give or change an id → change the records, then run `guide.mjs write`
 - About to leave an item out → answer every item in `applies.jsonl`: yes, no with the reason, or unknown with the question
-- About to finish while `guide.mjs check` reports an error, or a code file does not type-check → fix it first
+- About to judge the guide by reading it yourself, or to brief the agent that tests it → a blind run uses a fresh agent that has only the plugin (`references/blind-tests.md`)
+- About to finish while `guide.mjs check --final` reports an error, or a code file does not type-check → fix it first
 
 ## Communication Guidelines
 
@@ -142,15 +144,23 @@ Run `node <skill-dir>/scripts/guide.mjs assemble --plugin plugin`. It copies `sr
 
 APIMatic does not copy `src/guide/` into the plugin by itself. `apimatic plugin generate --force` replaces the plugin folder, so run `assemble` again after every generation.
 
-Then try it: install the plugin from its folder in a coding agent, as the plugin's own README says, ask for one of the recipes' goals in an empty project, and see that the agent opens `api-guide/index.md` and the recipe. Fix what misleads it in the records, not in the plugin.
+### Step 10: Blind runs
 
-### Step 10: Report
+Follow `references/blind-tests.md`. Run `node <skill-dir>/scripts/guide.mjs blind` to see what is needed, then:
+
+1. For every recipe, in every language that has code, give a fresh agent that has only the installed plugin the recipe's goal in a user's words. Save the transcript, judge the seven criteria, and add the run to `guide-work/blind-tests.jsonl`.
+2. Ask a fresh agent questions of fact about records in at least five parts of the guide, and add each one.
+3. Trace every failure to the record, recipe or code that misled the agent, fix it there, run Steps 8 and 9 again, and make the run again with a new agent.
+4. Run `node <skill-dir>/scripts/guide.mjs check --final --plugin plugin` until it prints `OK`. It refuses the guide while any recipe lacks a passing run on the recipe as it is now.
+
+### Step 11: Report
 
 Tell the user, briefly:
 
 - how many items apply, do not apply and are still unknown; how many records, recipes and adapters; which languages have code;
 - the evidence: how many records are stated, observed, both and authored, and which recipes ran in the sandbox;
 - the second pass: how many records were checked, confirmed, corrected and rejected;
+- the blind runs: how many were made per recipe, what failed first and what was changed, and which questions of fact passed;
 - what was not tested, in one line: without a sandbox credential nothing was observed, and web pages were read on the dates the records give;
 - conflicts between sources, the fixes made to the definition and any fault left unfixed (`guide-work/spec-fixes.md`), and sandbox objects left behind;
 - the open questions for the provider, all together;
@@ -174,7 +184,7 @@ When the definition, the docs, the provider's site or the SDK change, or the use
 3. Run `guide.mjs quotes`. Each error names a record whose quote is gone. Read the source again and fix the record (its id stays), or remove it: replace its line with `{"id": "<its id>", "removed": "<why>"}`.
 4. Revisit the answers in `applies.jsonl` that the changes touch, and add records and recipes for what is new, as in Steps 3 to 7.
 5. Type-check and test the code again against the current SDK.
-6. Then Steps 8 to 10. New records take the next free number; ids never change.
+6. Then Steps 8 to 11. `guide.mjs blind` shows which blind runs the changes made stale. New records take the next free number; ids never change.
 
 ## References
 
@@ -183,4 +193,5 @@ When the definition, the docs, the provider's site or the SDK change, or the use
 - `references/sources.md`: where facts may come from, the sandbox rules, conflicts, and the second pass
 - `references/recipes-and-code.md`: finding or generating recipes, the code folders, checking code, tests against the mock server
 - `references/adapters.md`: the hosts, what an adapter states, and where its facts come from
-- `scripts/guide.mjs`: `items`, `facts`, `quotes`, `write`, `sample`, `review`, `check` and `assemble`
+- `references/blind-tests.md`: what a blind run is, the criteria, questions of fact, and what to do when a run fails
+- `scripts/guide.mjs`: `items`, `facts`, `quotes`, `write`, `sample`, `review`, `check`, `assemble` and `blind`
