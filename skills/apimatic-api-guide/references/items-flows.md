@@ -67,6 +67,6 @@ Read `records.md` first. This stage holds most of the code: recipes, webhook han
 ## 7.9 Go beyond the first use case
 
 - **Applies when:** always.
-- **Must state:** one record per user goal, in business terms, with `fields.recipe` naming its recipe file and whether it is built by default or on request; one record with `fields.not_served`, the list of goals the API cannot serve, each with the nearest supported pattern (an empty list when you found none).
+- **Must state:** one record per user goal, in business terms, with `fields.recipe` naming its recipe file and whether it is built by default or on request; one record with `fields.not_served`, the list of goals the API cannot serve, each with the nearest supported pattern (when you found none, no record: `records.md` says where to note it).
 - **Sources:** docs or web, authored.
-- **Done when:** every goal has a recipe, every recipe is named by a goal, and the `not_served` record exists (`guide.mjs check` enforces all three).
+- **Done when:** every goal has a recipe, every recipe is named by a goal, and the goals the API cannot serve are recorded or noted as none (`guide.mjs check` enforces all three).

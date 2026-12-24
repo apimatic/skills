@@ -13,7 +13,7 @@ You write records, an answer per item, and recipe files. `guide.mjs write` turns
 ```
 
 - `yes`: the item needs at least one record (item 7.1: at least one recipe). Items another part of the plugin carries (5.1, 7.8, 11.7) need none.
-- `no`: give the reason in one line. It is published in the index, so an agent knows the item was considered.
+- `no`: give the reason in one line. It is not published: the plugin lists only what the guide holds, and never says that something is absent or was not produced. The reason is for the next author and for your report. When an agent has to know that the API lacks something (no sandbox, no idempotency key), the item applies: answer `yes` and state it in a record.
 - `unknown`: give the question for the provider. `check` refuses an unknown item unless it runs with `--draft`.
 
 ## The record
@@ -89,7 +89,7 @@ One JSON file per goal in `guide-work/recipes/<nn>-<goal>.json`, lower case with
 | `code` | Per language, the code files under `src/guide/code/<language>/` that implement it |
 | `evidence`, `sources` | As on a record. A recipe that was run in the sandbox has a `live` source |
 
-Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such record names a recipe that exists. One more item 7.9 record carries `fields.not_served`, the goals the API cannot serve: a list of `{"goal": what the user wants, "instead": the nearest thing the API supports}`, empty when you found none.
+Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such record names a recipe that exists. One more item 7.9 record carries `fields.not_served`, the goals the API cannot serve: a list of `{"goal": what the user wants, "instead": the nearest thing the API supports}`. When you found none, write no such record, and add `"nothing_unserved": "<how you looked>"` to the item 7.9 line of `applies.jsonl`.
 
 ## What `write` makes
 

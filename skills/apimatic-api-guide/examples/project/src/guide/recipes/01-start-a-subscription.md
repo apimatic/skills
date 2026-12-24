@@ -11,8 +11,6 @@
 - plan id (ask the user): ask which plan to sell
 - customer email (read from configuration): the signed-in user's email
 
-**Permissions:** none beyond the credential.
-
 ## Steps
 
 1. `POST /customers` (`createCustomer`): Create the customer.

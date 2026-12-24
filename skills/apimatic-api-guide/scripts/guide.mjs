@@ -743,7 +743,9 @@ function validate(prj, api, work, draft) {
     if (a.applies === 'no' && k > 0) errors.push(`item ${it.id} is answered "no" and has ${plural(k, it.id === '7.1' ? 'recipe' : 'record')}`);
   }
   const goals = live(work).filter((x) => x.r.item === '7.9');
-  if (goals.length && !goals.some((x) => Array.isArray(x.r.fields?.not_served))) errors.push('item 7.9 needs one record with fields.not_served: the goals the API cannot serve, each with the nearest supported pattern (an empty list when you found none)');
+  const unserved = goals.some((x) => Array.isArray(x.r.fields?.not_served) && x.r.fields.not_served.length);
+  if (goals.some((x) => Array.isArray(x.r.fields?.not_served) && x.r.fields.not_served.length === 0)) errors.push('an empty fields.not_served would publish "nothing": remove that record, and say in the item 7.9 line of applies.jsonl how you looked ("nothing_unserved": one line)');
+  if (goals.length && !unserved && !oneLine(applies.get('7.9')?.nothing_unserved)) errors.push('item 7.9 needs one record with fields.not_served, the goals the API cannot serve and what to do instead; when you found none, say in the item 7.9 line of applies.jsonl how you looked ("nothing_unserved": one line), which is not published');
   for (const x of goals) for (const e of Array.isArray(x.r.fields?.not_served) ? x.r.fields.not_served : []) if (!(oneLine(e) || (e && typeof e === 'object' && oneLine(e.goal) && oneLine(e.instead)))) errors.push(`${x.at} (${x.r.id || 'new'}): an entry of fields.not_served is {"goal": what the user wants, "instead": the nearest thing the API supports}`);
   const liveIds = new Set(live(work).map((x) => x.r.id).filter(Boolean));
   for (const x of work.recipes) for (const id of Array.isArray(x.r.records) ? x.r.records : []) if (!liveIds.has(id)) errors.push(`${x.at}: "records" names ${JSON.stringify(id)}, which is not the id of a record`);
@@ -861,7 +863,7 @@ const text = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 function renderFields(fields, pad = '  ') {
   const out = [];
   for (const [k, v] of Object.entries(fields || {})) {
-    if (v === null || v === undefined || k === 'recipe') continue;
+    if (v === null || v === undefined || k === 'recipe' || v === '' || (typeof v === 'object' && Object.keys(v).length === 0)) continue;
     const label = k.replace(/_/g, ' ');
     if (/(^|_)table$/.test(k) && v && Array.isArray(v.columns)) out.push(...(k === 'table' ? [] : [`${pad}- ${label.replace(/ table$/, '')}:`]), '', ...mdTable(v.columns, v.rows).map((l) => `${pad}${l}`), '');
     else if (/(^|_)example$/.test(k) && v && typeof v.code === 'string') out.push(`${pad}- ${label}:`, '', `${pad}  \`\`\`${v.lang || ''}`, ...v.code.replace(/\s+$/, '').split('\n').map((l) => `${pad}  ${l}`), `${pad}  \`\`\``, '');
@@ -906,10 +908,11 @@ function itemFiles(name, head, it, rs, api, warnings) {
 function recipeMarkdown(x, api, bare = false) {
   const r = x.r;
   const out = [`# ${r.title || r.goal}`, '', `**Goal:** ${sentence(r.goal)}`, '', `**When to use:** ${sentence(r.when)}`, '', `**Built:** ${r.default ? 'every time, as part of setup' : 'only when the user asks for it'}.`, ''];
-  out.push('## Inputs', '');
-  if (r.inputs.length === 0) out.push('None.');
+  if (r.inputs.length) out.push('## Inputs', '');
   for (const n of r.inputs) out.push(`- ${n.name} (${{ user: 'ask the user', fetched: 'the agent fetches it', config: 'read from configuration' }[n.from]})${n.how ? `: ${n.how}` : ''}`);
-  out.push('', `**Permissions:** ${r.permissions.length ? r.permissions.map((p) => `\`${p}\``).join(', ') : 'none beyond the credential'}.`, '', '## Steps', '');
+  if (r.inputs.length) out.push('');
+  if (r.permissions.length) out.push(`**Permissions:** ${r.permissions.map((p) => `\`${p}\``).join(', ')}.`, '');
+  out.push('## Steps', '');
   r.steps.forEach((s, k) => {
     const op = s.operation ? api.byName.get(s.operation) : null;
     out.push(`${k + 1}. ${op ? `\`${op.method} ${op.route}\`${op.id ? ` (\`${op.id}\`)` : ''}: ` : ''}${sentence(s.does)}`);
@@ -968,16 +971,18 @@ function renderGuide(prj, api, work, applies) {
     const k = it.id === '7.1' ? work.recipes.length : rs.length;
     const ev = EVIDENCE.map((e) => [e, rs.filter((r) => r.evidence === e).length]).filter(([, n]) => n).map(([e, n]) => `${n} ${e}`).join(', ');
     const file = a.applies !== 'yes' ? '' : it.id === '7.1' ? '`recipes/`' : where.has(it.id) ? `\`${where.get(it.id)}\`` : it.carried ? `carried by ${it.carried}` : '';
-    return [it.id, it.name, a.applies === 'yes' ? 'yes' : a.applies === 'no' ? `no: ${a.reason}` : `unknown: ${a.question}`, [...new Set(rs.flatMap(variantsOf))].join(', '), file, a.applies === 'yes' ? String(k) : '', ev];
-  });
+    // Only what the guide holds is listed. An item answered "no" or "unknown", or one another part of the plugin
+    // carries, stays in guide-work/applies.jsonl and in the author's report.
+    if (a.applies !== 'yes' || k === 0) return null;
+    return [it.id, it.name, [...new Set(rs.flatMap(variantsOf))].join(', '), file, String(k), ev];
+  }).filter(Boolean);
   const langs = isDir(path.join(prj.out, 'code')) ? fs.readdirSync(path.join(prj.out, 'code')).filter((d) => isDir(path.join(prj.out, 'code', d))).sort(natural) : [];
-  const yes = rows.filter((r) => r[2] === 'yes').length; const no = rows.filter((r) => r[2].startsWith('no')).length;
   files['index.md'] = [`# ${api.title}: API guide`, '',
-    `${plural(core.length, 'fact')} about ${api.title} beyond its request and response contracts, ${plural(work.recipes.length, 'recipe')}${hosts.length ? ` and ${plural(hosts.length, 'host adapter')}` : ''}. Of the ${ITEMS.length} items, ${yes} apply, ${no} do not${ITEMS.length - yes - no ? ` and ${ITEMS.length - yes - no} are not answered yet` : ''}.`, '',
+    `${plural(core.length, 'fact')} about ${api.title} beyond its request and response contracts, ${plural(work.recipes.length, 'recipe')}${hosts.length ? ` and ${plural(hosts.length, 'host adapter')}` : ''}.`, '',
     '- Open the file of the stage the work is in, not the whole folder.',
     '- A rule about one operation is in `business-rules/`, and the contract of each operation is in the SDK map. This folder does not repeat them.',
     '- Each line ends with its evidence (`stated` by a source, `observed` in a sandbox call, `both`, `authored` by the provider, or `pattern`, a practice this guide recommends that the provider does not state), its sources and its id.', '',
-    ...mdTable(['ID', 'Item', 'Applies', 'Variant', 'File', 'Records', 'Evidence'], rows), '',
+    ...mdTable(['ID', 'Item', 'Variant', 'File', 'Records', 'Evidence'], rows), '',
     ...(work.recipes.length ? ['## Recipes', '', ...mdTable(['Recipe', 'Goal', 'Built'], work.recipes.map((x) => [`\`recipes/${x.id}.md\``, x.r.goal, x.r.default ? 'by default' : 'on request'])), ''] : []),
     ...(hosts.length ? ['## Host adapters', '', ...hosts.map((h) => `- \`adapters/${h}.md\``), ''] : []),
     ...(langs.length ? ['## Code', '', `Templates, scripts and tests are in the guide skill of each language: ${langs.map((l) => LANGUAGES[l] || l).join(', ')}.`, ''] : []),

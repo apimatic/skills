@@ -270,6 +270,8 @@ expect_check_fails "a pattern source without a reason" \
   'edit_record lifecycle.jsonl 5.4.1 "delete r.sources[0].reason"'
 expect_check_fails "a record whose only source is a pattern, marked as stated" \
   'edit_record lifecycle.jsonl 5.4.1 "r.evidence = \"stated\""'
+expect_check_fails "an empty list of goals the API cannot serve, which would publish nothing" \
+  'edit_record decide.jsonl 7.9.2 "r.fields.not_served = []"'
 expect_check_fails "a not_served entry without what to do instead" \
   'edit_record decide.jsonl 7.9.2 "r.fields.not_served = [{goal: \"take a one-time payment\"}]"'
 expect_check_fails "a recipe that names a record that does not exist" \
@@ -304,6 +306,19 @@ if (cd "$TMP/p" && node "$GUIDE" write > /dev/null && node "$GUIDE" check --draf
   pass "check --draft and assemble --draft allow an unknown item, and check --final does not"
 else
   fail "check --draft does not allow an unknown item:"; cat "$TMP/out.txt"
+fi
+
+copy_example
+sed -i.bak 's/{"item": "9.3", "applies": "no", "reason": "\([^"]*\)"}/{"item": "9.3", "applies": "no", "reason": "REASON-NOT-PUBLISHED"}/' "$TMP/p/guide-work/applies.jsonl"
+edit_record decide.jsonl 7.9.2 'r.removed = "test"; for (const k of Object.keys(r)) if (k !== "id" && k !== "removed") delete r[k]'
+sed -i.bak 's/{"item": "7.9", "applies": "yes"}/{"item": "7.9", "applies": "yes", "nothing_unserved": "LOOKED-NOT-PUBLISHED"}/' "$TMP/p/guide-work/applies.jsonl"
+edit_recipe 'r.inputs = []'
+if grep -qF 'REASON-NOT-PUBLISHED' "$TMP/p/guide-work/applies.jsonl" && (cd "$TMP/p" && node "$GUIDE" write > "$TMP/out.txt" 2>&1 && node "$GUIDE" check --draft > "$TMP/out.txt" 2>&1) \
+  && ! grep -rqiE 'NOT-PUBLISHED|\| 9\.3 \||\| 5\.1 \||^None\.|n/a|not produced|not answered|do not apply|none beyond' "$TMP/p/src/guide" --include=*.md \
+  && ! grep -qF '## Inputs' "$TMP/p/src/guide/recipes/01-start-a-subscription.md" && ! grep -qF 'Permissions' "$TMP/p/src/guide/recipes/01-start-a-subscription.md" && grep -qF '| 7.1 | Sequence several calls' "$TMP/p/src/guide/index.md"; then
+  pass "the published guide lists only what it holds: no row for an item answered no or carried elsewhere, and no empty section"
+else
+  fail "the published guide mentions something it does not hold:"; cat "$TMP/out.txt"; grep -rniE 'NOT-PUBLISHED|\| 9\.3 \||\| 5\.1 \||^None\.|n/a|not produced|not answered|do not apply|none beyond' "$TMP/p/src/guide" --include=*.md | head -5
 fi
 
 # ─────────────────────────────────────────────

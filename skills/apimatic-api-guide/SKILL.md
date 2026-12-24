@@ -34,7 +34,7 @@ The plugin APIMatic generates (the base plugin) carries the SDK, its skills and,
 src/
   spec/, content/            read: the API definition and the docs
   guide/                     written by `guide.mjs write`, never by hand; all of it is published in the plugin
-    index.md                 every item: whether it applies, its variant, its file, its records
+    index.md                 the items that have records: variant, file, evidence
     <part>.md                decide, domain, access, calls, responses, reliability, events, frontend, data,
                              testing, go-live, operate, working-rules: only the parts that have records
     recipes/<nn>-<goal>.md   one per user goal
@@ -72,14 +72,14 @@ Keep `guide-work/`: the records are the source of `src/guide/`, and the next run
 - About to call the code finished because it type-checks and its tests pass → compare it with the records (Step 10)
 - About to say where the app's files go or in which order to build it → the guide gives facts, recipes and code; the project decides its structure
 - About to edit a `.md` file in `src/guide/`, or to give or change an id → change the records, then run `guide.mjs write`
-- About to leave an item out → answer every item in `applies.jsonl`: yes, no with the reason, or unknown with the question
+- About to leave an item out, or to publish a line that says something is absent or was not produced → answer every item in `applies.jsonl` (yes, no with the reason, unknown with the question); the plugin lists only what it holds
 - About to judge the guide by reading it yourself, or to tell a reviewer or a blind agent what to expect → a blind run uses a fresh agent that has only the plugin (`references/blind-tests.md`), and a reviewer gets the material and the task only
 - About to finish while `guide.mjs check --final` reports an error, or a code file does not type-check → fix it first
 
 ## Communication Guidelines
 
 - Tell the user what you are doing in plain words ("Reading the definition"). Do not show script output or records unless they ask.
-- Ask the questions of Step 1 together, and the questions for the provider together. Otherwise ask nothing until the report.
+- Ask the questions of Step 1 together, and those for the provider together. Otherwise ask nothing until the report.
 - Never repeat a credential, and never ask for one in the chat.
 
 ## Workflow
@@ -157,7 +157,7 @@ Code that type-checks and passes its tests can still do something else than the 
 
 Run `node <skill-dir>/scripts/guide.mjs assemble --plugin plugin`. It copies `src/guide/` (without `code/`) to `plugin/api-guide/`, writes `plugin/skills/<language>/<language>-<api>-guide/` with the code and a `SKILL.md` built from the records, and adds an "API guide" row to the plugin's index skill.
 
-APIMatic does not copy `src/guide/` into the plugin by itself. `apimatic plugin generate --force` replaces the plugin folder, so run `assemble` again after every generation.
+`apimatic plugin generate --force` replaces the plugin folder and does not copy `src/guide/`, so run `assemble` again after every generation.
 
 ### Step 12: Blind runs
 
@@ -172,13 +172,13 @@ Follow `references/blind-tests.md`. Run `node <skill-dir>/scripts/guide.mjs blin
 
 Tell the user, briefly:
 
-- how many items apply, do not apply and are still unknown; how many records, recipes and adapters; which languages have code;
-- the evidence: how many records are stated, observed, both and authored, and which recipes ran in the sandbox;
+- how many items apply, which do not and why (not in the plugin), and which are unknown; how many records, recipes and adapters; which languages have code;
+- the evidence: how many records of each kind, and which recipes ran in the sandbox;
 - the SDK check: how many read operations and past events the SDK could read, and which operations could not be called;
 - the second pass: how many records were checked, confirmed, corrected and rejected;
 - the code review: how many records the code applies, how many need no code, and what was contradicted and fixed; the contradictions found between records, and any left open;
 - the blind runs: how many were made per recipe, what failed first and what was changed, and which questions of fact passed;
-- what was not tested: without a sandbox credential nothing was observed; web pages were read on the dates the records give;
+- what was not tested: without a sandbox credential nothing was observed; web pages were read on the dates given;
 - conflicts between sources, fixes made to the definition and faults left (`guide-work/spec-fixes.md`), rules kept as records because only the provider's site states them, and sandbox objects left behind;
 - the open questions for the provider, all together;
 - next: publish the plugin (the `apimatic-portal` skill); keep `guide-work/` for the next run.
