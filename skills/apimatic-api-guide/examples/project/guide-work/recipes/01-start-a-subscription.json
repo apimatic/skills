@@ -1,0 +1,75 @@
+{
+  "title": "Start a subscription",
+  "goal": "Start a subscription for a customer and give access once it is paid",
+  "when": "The user wants to charge a customer on a recurring plan",
+  "default": true,
+  "inputs": [
+    {
+      "name": "plan id",
+      "from": "user",
+      "how": "ask which plan to sell"
+    },
+    {
+      "name": "customer email",
+      "from": "config",
+      "how": "the signed-in user's email"
+    }
+  ],
+  "permissions": [],
+  "steps": [
+    {
+      "operation": "createCustomer",
+      "does": "Create the customer",
+      "inputs": {
+        "email": "config: the signed-in user's email"
+      },
+      "check": "201 with the customer's id",
+      "on_failure": "On 422 show the message to the user; do not retry",
+      "mock": true
+    },
+    {
+      "operation": "createSubscription",
+      "does": "Create the subscription for that customer",
+      "inputs": {
+        "customer_id": "step 1: id",
+        "plan_id": "user: plan id",
+        "Idempotency-Key": "fixed: one value per customer and plan"
+      },
+      "check": "201 with status pending",
+      "on_failure": "On 409 read the existing subscription; on an unknown result repeat with the same Idempotency-Key",
+      "mock": true
+    },
+    {
+      "action": "Receive the subscription.activated webhook and verify its signature",
+      "does": "Wait for the first payment",
+      "check": "the handler records the event id and sets the subscription active"
+    },
+    {
+      "operation": "getSubscription",
+      "does": "Confirm the status before giving access",
+      "inputs": {
+        "id": "step 2: id"
+      },
+      "check": "status is active",
+      "on_failure": "On 404 stop and show the request_id",
+      "mock": false
+    }
+  ],
+  "done": "The customer has access and the subscription's status is active",
+  "rules": [],
+  "code": {
+    "typescript": [
+      "templates/client.ts",
+      "tests/start-a-subscription.test.ts"
+    ]
+  },
+  "evidence": "stated",
+  "sources": [
+    {
+      "kind": "docs",
+      "path": "content/guides/subscriptions.md",
+      "line": null,
+      "quote": "To start a subscription, create the customer, then create the subscription with the customer's id and a plan id."
+    }
+  ]
+}

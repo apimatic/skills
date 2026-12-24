@@ -1,0 +1,206 @@
+openapi: 3.0.3
+info:
+  title: Example Billing
+  version: 1.0.0
+  description: Customers, plans and subscriptions. The guides cover keys, paging, errors and webhooks.
+servers:
+  - url: https://sandbox.api.example-billing.test
+    description: Sandbox. Test keys only; no money moves.
+  - url: https://api.example-billing.test
+    description: Production.
+security:
+  - apiKey: []
+tags:
+  - name: Customers
+  - name: Subscriptions
+paths:
+  /customers:
+    get:
+      operationId: listCustomers
+      tags: [Customers]
+      summary: List customers
+      parameters:
+        - name: limit
+          in: query
+          description: How many customers to return, 200 at most.
+          schema: { type: integer, default: 50, maximum: 200 }
+        - name: after
+          in: query
+          description: The next_cursor of the page before.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of customers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerPage'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createCustomer
+      tags: [Customers]
+      summary: Create a customer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewCustomer'
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        "422":
+          description: The request is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /subscriptions:
+    post:
+      operationId: createSubscription
+      tags: [Subscriptions]
+      summary: Create a subscription
+      description: >-
+        Subscribes a customer to a plan. The subscription is pending
+        until its first payment succeeds.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: A value of your own that identifies this write.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewSubscription'
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        "409":
+          description: The customer already has an active subscription to this plan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /subscriptions/{id}:
+    get:
+      operationId: getSubscription
+      tags: [Subscriptions]
+      summary: Get a subscription
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The subscription.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        "404":
+          description: No subscription has this id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+x-webhooks:
+  subscription.activated:
+    post:
+      summary: The first payment of a subscription succeeded.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionEvent'
+      responses:
+        "200":
+          description: Received
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: "An API key from Settings > API keys. Test keys start with ek_test_ and live keys with ek_live_."
+  responses:
+    TooManyRequests:
+      description: Too many requests.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    NewCustomer:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+    Customer:
+      type: object
+      required: [id, email]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+    CustomerPage:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Customer'
+        next_cursor:
+          type: string
+          nullable: true
+    NewSubscription:
+      type: object
+      required: [customer_id, plan_id]
+      properties:
+        customer_id: { type: string }
+        plan_id: { type: string }
+        currency: { type: string }
+    Subscription:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string }
+        status:
+          type: string
+          enum: [pending, active, past_due, cancelled]
+        amount:
+          type: integer
+          description: In the currency's smallest unit.
+    SubscriptionEvent:
+      type: object
+      required: [id, type, occurred_at, data]
+      properties:
+        id: { type: string }
+        type: { type: string }
+        occurred_at: { type: string, format: date-time }
+        data:
+          $ref: '#/components/schemas/Subscription'
+    Error:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        request_id: { type: string }

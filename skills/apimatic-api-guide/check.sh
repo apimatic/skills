@@ -1,0 +1,415 @@
+#!/usr/bin/env bash
+# apimatic-api-guide skill regression checks
+# Run from the repo root: bash skills/apimatic-api-guide/check.sh [<project root>...]
+#
+# With a project root (the directory that contains src/), it also checks that project's records and src/guide/
+# with `guide.mjs check`.
+
+set -euo pipefail
+
+SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GUIDE="$SKILL_DIR/scripts/guide.mjs"
+EXAMPLE="$SKILL_DIR/examples/project"
+PASS=0
+FAIL=0
+
+pass() { echo "  PASS  $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL  $1"; FAIL=$((FAIL + 1)); }
+separator() { echo ""; echo "--- $1 ---"; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# A fresh copy of the example project at $TMP/p.
+copy_example() { rm -rf "$TMP/p" && cp -R "$EXAMPLE" "$TMP/p"; }
+
+# Change one record of the copy: a JavaScript expression on `r`, for the record with id $2 in records file $1.
+edit_record() {
+  node -e '
+    const fs = require("fs"); const [file, id, expr] = process.argv.slice(1);
+    const lines = fs.readFileSync(file, "utf8").split("\n");
+    const i = lines.findIndex((l) => l.trim() && JSON.parse(l).id === id);
+    if (i < 0) throw new Error("no record " + id);
+    const r = JSON.parse(lines[i]); eval(expr); lines[i] = JSON.stringify(r);
+    fs.writeFileSync(file, lines.join("\n"));
+  ' "$TMP/p/guide-work/records/$1" "$2" "$3"
+}
+
+# Change the copy's one recipe: a JavaScript expression on `r`.
+edit_recipe() {
+  node -e '
+    const fs = require("fs"); const [file, expr] = process.argv.slice(1);
+    const r = JSON.parse(fs.readFileSync(file, "utf8")); eval(expr); fs.writeFileSync(file, JSON.stringify(r, null, 2));
+  ' "$TMP/p/guide-work/recipes/01-start-a-subscription.json" "$1"
+}
+
+# A copy of the example project with one change, then `guide.mjs check` on it; the check must fail.
+expect_check_fails() {
+  local label="$1" change="$2"
+  copy_example
+  (cd "$TMP/p" && eval "$change")
+  if (cd "$TMP/p" && node "$GUIDE" check > "$TMP/out.txt" 2>&1); then
+    fail "check accepts $label"
+  else
+    pass "check rejects $label"
+  fi
+}
+
+# A plugin folder shaped like a generated one, at $TMP/plugin.
+make_plugin() {
+  rm -rf "$TMP/plugin"
+  mkdir -p "$TMP/plugin/skills/example-billing-index" "$TMP/plugin/skills/typescript/typescript-integrate-example-billing"
+  cat > "$TMP/plugin/skills/example-billing-index/SKILL.md" <<'EOF'
+---
+name: example-billing-index
+description: READ FIRST for any request that mentions Example Billing, its SDK, API, docs or a resource of it. Index of what this plugin provides: Integration, Business rules. Open this skill for where each one starts.
+---
+
+# Example Billing plugin index
+
+Pick the row that matches the request and start where it says.
+
+| Provides | What it is for | Start at |
+| --- | --- | --- |
+| Integration | Code that calls Example Billing. | The integrate skill of the project's language: `typescript-integrate-example-billing` |
+| Business rules | Rules the Example Billing API enforces that the spec does not state. | `business-rules/rules.md`, the index of the folder. |
+EOF
+  echo "# integrate" > "$TMP/plugin/skills/typescript/typescript-integrate-example-billing/SKILL.md"
+}
+
+# ─────────────────────────────────────────────
+separator "SKILL.md and references"
+
+if grep -qE "^name: apimatic-api-guide$" "$SKILL_DIR/SKILL.md"; then
+  pass "SKILL.md: name matches the folder"
+else
+  fail "SKILL.md: name is not apimatic-api-guide"
+fi
+
+# An unquoted ": " in the description makes the front matter invalid YAML, and the skill stops loading.
+if grep -E "^description: " "$SKILL_DIR/SKILL.md" | cut -c14- | grep -qF ': '; then
+  fail "SKILL.md: the description holds \": \", which breaks the front matter"
+else
+  pass "SKILL.md: the description is plain YAML"
+fi
+
+if [ "$(grep -E "^description: " "$SKILL_DIR/SKILL.md" | cut -c14- | tr -d '\n' | wc -c)" -le 1024 ]; then
+  pass "SKILL.md: the description is at most 1,024 characters"
+else
+  fail "SKILL.md: the description is longer than 1,024 characters"
+fi
+
+if grep -qE "Node(\.js)? 24" "$SKILL_DIR/SKILL.md"; then
+  pass "SKILL.md: requires Node 24"
+else
+  fail "SKILL.md: Node 24 requirement missing"
+fi
+
+for ref in $(grep -ohE "(references|scripts)/[a-z-]+\.(md|mjs)" "$SKILL_DIR/SKILL.md" "$SKILL_DIR"/references/*.md | sort -u); do
+  if [ -f "$SKILL_DIR/$ref" ]; then
+    pass "$ref exists"
+  else
+    fail "a skill file names $ref, which does not exist"
+  fi
+done
+
+# The skill keeps to the limits it sets for a guide: 5,000 tokens for SKILL.md and 4,000 for any other file,
+# estimated as characters divided by four.
+if [ "$(wc -c < "$SKILL_DIR/SKILL.md")" -le 20000 ]; then
+  pass "SKILL.md is within 5,000 tokens"
+else
+  fail "SKILL.md is over 5,000 tokens (about $(( $(wc -c < "$SKILL_DIR/SKILL.md") / 4 )))"
+fi
+for f in "$SKILL_DIR"/references/*.md; do
+  if [ "$(wc -c < "$f")" -le 16000 ]; then
+    pass "references/$(basename "$f") is within 4,000 tokens"
+  else
+    fail "references/$(basename "$f") is over 4,000 tokens: split it"
+  fi
+done
+
+# Every item of the script has one card, and every card is an item.
+ITEMS="$(node "$GUIDE" items | tail -n +3 | cut -d'|' -f2 | tr -d ' ' | sort)"
+CARDS="$(grep -ohE "^## [0-9]+\.[0-9]+ " "$SKILL_DIR"/references/items-*.md | cut -d' ' -f2 | sort)"
+if [ "$ITEMS" = "$CARDS" ]; then
+  pass "every item has one card ($(echo "$ITEMS" | wc -l | tr -d ' ') items)"
+else
+  fail "the items of guide.mjs and the cards in references/items-*.md differ"
+fi
+
+# This repository is public: no text of the skill names a host's private material as a source.
+if grep -rqiE "system prompt|internal (doc|instruction)s? of" "$SKILL_DIR/SKILL.md" "$SKILL_DIR/references"; then
+  fail "the skill points at a host's private material"
+else
+  pass "the skill names only public sources for hosts"
+fi
+
+# ─────────────────────────────────────────────
+separator "guide.mjs on the example project"
+
+if node --check "$GUIDE" 2> /dev/null; then
+  pass "guide.mjs parses"
+else
+  fail "guide.mjs does not parse"
+fi
+
+copy_example
+if (cd "$TMP/p" && node "$GUIDE" facts > /dev/null) && diff <(tr -d '\r' < "$EXAMPLE/guide-work/spec-facts.md") <(tr -d '\r' < "$TMP/p/guide-work/spec-facts.md") > /dev/null; then
+  pass "facts rebuilds the example's spec-facts.md unchanged"
+else
+  fail "facts makes a different spec-facts.md than the example's"
+fi
+
+if grep -qF '| `createSubscription` | `POST /subscriptions` |' "$EXAMPLE/guide-work/spec-facts.md" && grep -qF '`Idempotency-Key` (1)' "$EXAMPLE/guide-work/spec-facts.md" && grep -qF 'Webhooks declared: 1' "$EXAMPLE/guide-work/spec-facts.md"; then
+  pass "facts lists the operations, the idempotency header and the webhook of a YAML definition"
+else
+  fail "facts misses an operation, the idempotency header or the webhook"
+fi
+
+if (cd "$EXAMPLE" && node "$GUIDE" quotes > "$TMP/out.txt" 2>&1); then
+  pass "quotes finds every quote of the example"
+else
+  fail "quotes fails on the example:"; cat "$TMP/out.txt"
+fi
+
+if (cd "$EXAMPLE" && node "$GUIDE" check > "$TMP/out.txt" 2>&1) && grep -q '^OK: ' "$TMP/out.txt"; then
+  pass "check passes on the example"
+else
+  fail "check fails on the example:"; cat "$TMP/out.txt"
+fi
+
+copy_example
+(cd "$TMP/p" && node "$GUIDE" write > /dev/null)
+if diff -r <(cd "$EXAMPLE/src/guide" && find . -type f | sort | xargs cat | tr -d '\r') <(cd "$TMP/p/src/guide" && find . -type f | sort | xargs cat | tr -d '\r') > /dev/null; then
+  pass "write rebuilds the example's src/guide/ unchanged, and leaves code/ alone"
+else
+  fail "write makes a different src/guide/ than the example's"
+fi
+
+copy_example
+for f in "$TMP"/p/guide-work/records/*.jsonl; do
+  node -e 'const fs=require("fs"); const f=process.argv[1]; fs.writeFileSync(f, fs.readFileSync(f,"utf8").split("\n").map(l => l.trim() ? JSON.stringify((({id, ...r}) => r)(JSON.parse(l))) : l).join("\n"))' "$f"
+done
+(cd "$TMP/p" && node "$GUIDE" write > /dev/null)
+if diff <(cat "$EXAMPLE"/guide-work/records/*.jsonl | tr -d '\r') <(cat "$TMP"/p/guide-work/records/*.jsonl | tr -d '\r') > /dev/null; then
+  pass "write gives records without ids the example's ids"
+else
+  fail "write gives records without ids different ids"
+fi
+
+# ─────────────────────────────────────────────
+separator "what check refuses"
+
+expect_check_fails "a quote that is not in its file" \
+  'edit_record access.jsonl 3.4.1 "r.sources[0].quote = \"Keys may be used in a browser.\""'
+expect_check_fails "a web quote that is not in its snapshot" \
+  'edit_record decide.jsonl 1.4.1 "r.sources[0].quote = \"Each successful charge costs 9% of its amount.\""'
+expect_check_fails "a record with no source" \
+  'edit_record access.jsonl 3.4.1 "r.sources = []"'
+expect_check_fails "evidence that its sources do not give" \
+  'edit_record access.jsonl 3.4.1 "r.evidence = \"observed\""'
+expect_check_fails "a live source in production without approval" \
+  'edit_record lifecycle.jsonl 8.4.1 "r.sources[0].environment = \"production\""'
+expect_check_fails "a live source whose evidence file is missing" \
+  'rm guide-work/live/list-customers-limit-1.json'
+expect_check_fails "a scope that is no operation" \
+  'edit_record calls-responses.jsonl 6.5.1 "r.scope = [\"createInvoice\"]"'
+expect_check_fails "a host record that also names the API" \
+  'edit_record access.jsonl 3.6.2 "r.scope = [\"host:acme-cloud\", \"api\"]"'
+expect_check_fails "a changed id" \
+  'edit_record access.jsonl 3.4.1 "r.id = \"3.4.7\"; r.item = \"3.1\""'
+expect_check_fails "a record that holds a secret" \
+  'edit_record access.jsonl 3.4.1 "r.statement = \"Use the header Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789\""'
+expect_check_fails "an item with no answer" \
+  'grep -v "\"item\": \"6.2\"" guide-work/applies.jsonl > a.tmp && mv a.tmp guide-work/applies.jsonl'
+expect_check_fails "an unknown item, outside --draft" \
+  'sed -i.bak "s/{\"item\": \"9.3\", \"applies\": \"no\", \"reason\": \"[^\"]*\"}/{\"item\": \"9.3\", \"applies\": \"unknown\", \"question\": \"Is anything reviewed before live use?\"}/" guide-work/applies.jsonl && grep -q unknown guide-work/applies.jsonl'
+expect_check_fails "an item that applies and has no record" \
+  'sed -i.bak "s/{\"item\": \"9.3\", \"applies\": \"no\", \"reason\": \"[^\"]*\"}/{\"item\": \"9.3\", \"applies\": \"yes\"}/" guide-work/applies.jsonl'
+expect_check_fails "an item answered no that has a record" \
+  'sed -i.bak "s/{\"item\": \"8.1\", \"applies\": \"yes\"}/{\"item\": \"8.1\", \"applies\": \"no\", \"reason\": \"no sandbox\"}/" guide-work/applies.jsonl'
+expect_check_fails "a recipe step on an operation the definition lacks" \
+  'edit_recipe "r.steps[0].operation = \"createInvoice\""'
+expect_check_fails "a recipe input taken from a later step" \
+  'edit_recipe "r.steps[0].inputs.email = \"step 2: id\""'
+expect_check_fails "a recipe that names a code file that does not exist" \
+  'edit_recipe "r.code.typescript.push(\"templates/webhooks.ts\")"'
+expect_check_fails "a recipe no goal leads to" \
+  'edit_record decide.jsonl 7.9.1 "delete r.fields.recipe"'
+expect_check_fails "a file of src/guide/ edited by hand" \
+  'echo "- An extra line." >> src/guide/access.md'
+expect_check_fails "a file in src/guide/ that no record makes" \
+  'echo "notes" > src/guide/notes.md'
+expect_check_fails "a code file without a purpose line" \
+  'echo "export const x = 1;" > src/guide/code/typescript/templates/extra.ts'
+expect_check_fails "a code folder that is not templates, scripts or tests" \
+  'mkdir src/guide/code/typescript/lib && echo "// purpose: x" > src/guide/code/typescript/lib/a.ts'
+
+copy_example
+sed -i.bak 's/{"item": "9.3", "applies": "no", "reason": "[^"]*"}/{"item": "9.3", "applies": "unknown", "question": "Is anything reviewed before live use?"}/' "$TMP/p/guide-work/applies.jsonl"
+rm -f "$TMP/p/guide-work/applies.jsonl.bak"
+if (cd "$TMP/p" && node "$GUIDE" write > /dev/null && node "$GUIDE" check --draft > "$TMP/out.txt" 2>&1) && grep -qF '1 item still unknown: 9.3' "$TMP/out.txt"; then
+  pass "check --draft allows an unknown item and names it"
+else
+  fail "check --draft does not allow an unknown item:"; cat "$TMP/out.txt"
+fi
+
+# ─────────────────────────────────────────────
+separator "sizes"
+
+copy_example
+node -e '
+  const fs = require("fs"); const f = process.argv[1]; const lines = fs.readFileSync(f, "utf8").split("\n").filter(Boolean);
+  const base = JSON.parse(lines.find((l) => JSON.parse(l).item === "6.3")); delete base.id;
+  for (let k = 0; k < 60; k++) lines.push(JSON.stringify({ ...base, statement: `Error code number ${k} means the request was refused for reason ${k}, and the app shows the message and stops ` + "x".repeat(200) }));
+  fs.writeFileSync(f, lines.join("\n") + "\n");
+' "$TMP/p/guide-work/records/calls-responses.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" write > "$TMP/out.txt" 2>&1) && [ -f "$TMP/p/src/guide/responses-6.3.md" ] && grep -qF 'responses-6.2.md' "$TMP/p/src/guide/responses.md" && grep -qF '`responses-6.3.md`' "$TMP/p/src/guide/index.md"; then
+  pass "write splits a part over its limit by item, and the index points at the new files"
+else
+  fail "write does not split a part over its limit:"; cat "$TMP/out.txt"
+fi
+
+# ─────────────────────────────────────────────
+separator "the second pass"
+
+copy_example
+if (cd "$TMP/p" && node "$GUIDE" sample > /dev/null) && [ "$(grep -c . "$TMP/p/guide-work/sample.jsonl")" -ge 6 ]; then
+  pass "sample picks at least one record of every records file"
+else
+  fail "sample does not pick a record of every records file"
+fi
+echo '{"id": "6.2.1", "verdict": "corrected", "reason": "test", "corrected": {"variant": "cursor or token"}}' > "$TMP/p/guide-work/review.jsonl"
+echo '{"id": "10.4.1", "verdict": "rejected", "reason": "test"}' >> "$TMP/p/guide-work/review.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" review > /dev/null) && grep -qF '"variant":"cursor or token"' "$TMP/p/guide-work/records/calls-responses.jsonl" && grep -qF '{"id":"10.4.1","removed":"second pass: test"}' "$TMP/p/guide-work/records/lifecycle.jsonl"; then
+  pass "review corrects one record and removes another, keeping their ids"
+else
+  fail "review does not apply the verdicts"
+fi
+
+# ─────────────────────────────────────────────
+separator "assemble"
+
+make_plugin
+if (cd "$EXAMPLE" && node "$GUIDE" assemble --plugin "$TMP/plugin" > "$TMP/out.txt" 2>&1) \
+  && [ -f "$TMP/plugin/api-guide/index.md" ] && [ -f "$TMP/plugin/api-guide/recipes/01-start-a-subscription.md" ] && [ ! -e "$TMP/plugin/api-guide/code" ] \
+  && [ -f "$TMP/plugin/skills/typescript/typescript-example-billing-guide/templates/client.ts" ] \
+  && grep -qE '^name: "typescript-example-billing-guide"$' "$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md"; then
+  pass "assemble adds api-guide/ and the guide skill of each language with code"
+else
+  fail "assemble does not build the plugin:"; cat "$TMP/out.txt"
+fi
+
+if grep -qF '| API guide |' "$TMP/plugin/skills/example-billing-index/SKILL.md" && grep -qF 'Integration, Business rules, API guide.' "$TMP/plugin/skills/example-billing-index/SKILL.md"; then
+  pass "assemble adds the API guide row and names it in the index skill's description"
+else
+  fail "assemble does not change the index skill"
+fi
+
+cp -R "$TMP/plugin" "$TMP/plugin-first"
+(cd "$EXAMPLE" && node "$GUIDE" assemble --plugin "$TMP/plugin" > /dev/null 2>&1)
+if diff -r "$TMP/plugin-first" "$TMP/plugin" > /dev/null; then
+  pass "assemble run twice gives the same plugin"
+else
+  fail "assemble run twice changes the plugin"
+fi
+
+if grep -qF 'These rules win over anything above' "$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md" && grep -qF '`scripts/inspect.ts`' "$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md"; then
+  pass "the guide skill lists its files with their purpose, and ends with the rules"
+else
+  fail "the guide skill misses its file table or its rules"
+fi
+
+mkdir -p "$TMP/empty"
+if (cd "$EXAMPLE" && node "$GUIDE" assemble --plugin "$TMP/empty" > /dev/null 2>&1); then
+  fail "assemble accepts a folder that is no plugin"
+else
+  pass "assemble refuses a folder with no skills/"
+fi
+
+make_plugin
+rm -rf "$TMP/plugin/skills/typescript"
+if (cd "$EXAMPLE" && node "$GUIDE" assemble --plugin "$TMP/plugin" > /dev/null 2>&1); then
+  fail "assemble adds code for a language the plugin does not have"
+else
+  pass "assemble refuses code for a language the plugin does not have"
+fi
+
+# ─────────────────────────────────────────────
+separator "reading YAML"
+
+mkdir -p "$TMP/y/src/spec"
+cat > "$TMP/y/src/spec/api.yaml" <<'EOF'
+# a comment
+openapi: "3.1.0"
+info:
+  title: 'Yaml: the "tricky" parts'   # a trailing comment
+  version: 2024-01-01
+  description: |
+    Line one.
+
+    Line three: with a colon.
+servers:
+- url: https://a.example.test/v2   # sequence at the key's indent
+  description: >-
+    Folded
+    text.
+x-base: &base
+  responses:
+    "200": { description: OK }
+paths:
+  ? /long/{id}
+  : get:
+      operationId: getLong
+      <<: *base
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: page_token
+          in: query
+          schema:
+            type: string
+            enum: [NO, "yes", ~]
+  /plain:
+    post:
+      operationId: makePlain
+      description: A plain text
+        that runs over two lines.
+      tags: [One, 'Two, three']
+      responses:
+        '201':
+          description: Created
+EOF
+if (cd "$TMP/y" && node "$GUIDE" facts > "$TMP/out.txt" 2>&1) \
+  && grep -qF 'Title: Yaml: the "tricky" parts. `info.version`: 2024-01-01.' "$TMP/y/guide-work/spec-facts.md" \
+  && grep -qF '`https://a.example.test/v2`: Folded text.' "$TMP/y/guide-work/spec-facts.md" \
+  && grep -qF '| `getLong` | `GET /long/{id}` |' "$TMP/y/guide-work/spec-facts.md" \
+  && grep -qF '`page_token` (1)' "$TMP/y/guide-work/spec-facts.md" \
+  && grep -qF '`Two, three` (1)' "$TMP/y/guide-work/spec-facts.md" \
+  && grep -qF 'Operations: 2 (1 GET, 1 POST)' "$TMP/y/guide-work/spec-facts.md"; then
+  pass "facts reads block and folded text, flow collections, anchors, merge keys and explicit keys"
+else
+  fail "facts misreads the YAML sample:"; cat "$TMP/out.txt"; cat "$TMP/y/guide-work/spec-facts.md" 2> /dev/null || true
+fi
+
+mkdir -p "$TMP/bad/src/spec" && printf 'openapi: 3.0.0\npaths:\n  /a: [unclosed\n' > "$TMP/bad/src/spec/api.yaml"
+if (cd "$TMP/bad" && node "$GUIDE" facts > "$TMP/out.txt" 2>&1); then
+  fail "facts accepts a YAML file it cannot read"
+elif grep -qF 'convert it to OpenAPI JSON' "$TMP/out.txt"; then
+  pass "facts names a YAML file it cannot read and says what to do"
+else
+  fail "facts fails on unreadable YAML without saying what to do:"; cat "$TMP/out.txt"
+fi
+
+# ─────────────────────────────────────────────
+for project in "$@"; do
+  separator "project: $project"
+  if (cd "$project" && node "$GUIDE" check); then
+    pass "$project: check passes"
+  else
+    fail "$project: check fails"
+  fi
+done
+
+echo ""
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

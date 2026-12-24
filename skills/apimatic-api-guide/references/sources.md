@@ -1,0 +1,73 @@
+# Where facts may come from
+
+A record counts only when a source states it or a sandbox call shows it. Use the sources in this order, and stop at the first that settles the fact; add a later one when it confirms or contradicts.
+
+| Order | Kind | What it is | Rule |
+|---|---|---|---|
+| 1 | `spec` | The API definition in `src/spec/` | Start from `guide-work/spec-facts.md`, then quote the file itself |
+| 2 | `sdk` | The generated SDK and its map, in the plugin | For what the SDK does: variable names, the retry settings, the paging helper, the verifier |
+| 3 | `docs` | The project's docs in `src/content/` | Quote the page |
+| 4 | `web` | The provider's own public sites: documentation, pricing, terms, status, changelog | Only the provider's own domains. Save the page text first, then quote the saved text |
+| 5 | `live` | A call to the provider's sandbox | Only with a sandbox credential the user supplied in an environment variable. Read before you write |
+| 6 | `authored` | An answer from someone who speaks for the provider | For what no source states. Ask once, with all questions together |
+
+Do not use what you remember about this API or one like it, a forum, a blog, another company's site, or the user's application code. If you are unsure whether a source states something, it does not: write the question down for the provider.
+
+## spec and sdk
+
+- Run `guide.mjs facts` and read `guide-work/spec-facts.md` whole. It lists servers, security schemes and scopes, version markers, paging parameters, error statuses and schemas, limit headers, idempotency headers, media types, webhooks, areas and every operation.
+- A fact line is a pointer. Open the definition there and copy the words that state the fact into the `quote`.
+- Use an `sdk` source for a fact about the SDK, with the path of the file that shows it, relative to the plugin root: for example `sdk/typescript/src/servers.ts`, or the SDK map.
+
+## docs
+
+Read every page under `src/content/` once, and note per page which items it speaks to. A page about one operation's behaviour belongs to the business rules. A page that walks through several calls is a recipe (`recipes-and-code.md`).
+
+## web
+
+1. Find the pages from the definition and the docs first: `externalDocs`, links in descriptions, the site named in `info`. Then the provider's pricing, terms, status and changelog pages.
+2. Fetch a page, and save its text as Markdown to `guide-work/web/<name>.md`, with its address and today's date on the first line. One file per page.
+3. Quote from the saved file. `quotes` checks the quote against it, so the record can be checked later without the network.
+4. On a re-run, fetch each page again and replace its snapshot. A quote that is no longer there means the page changed: read it and fix or remove the record.
+
+Pricing and terms change. Give each such record's `read` date, and never round or convert a figure.
+
+## live
+
+A sandbox call can confirm a stated fact (`both`) or show one no source states (`observed`), such as a field that is null in practice or the format of an id.
+
+- Use the sandbox only. A call to production needs the user's explicit yes for that call, and the record names them in `approved_by`.
+- Take the credential from the environment variable the user named. Never ask for its value, print it, or write it to a file.
+- Make calls through the SDK, with a script under `src/guide/code/<language>/scripts/` or a throw-away script in `guide-work/`.
+- Read first. Before a write, say what it creates; name created objects with a prefix such as `guide-test-`; remove or archive them afterwards and list any that remain in the report.
+- Save the evidence to `guide-work/live/<name>.json`: the operation, the request without its credential, the status, and the response with personal data and tokens replaced by `"removed"`. `quotes` refuses a file that looks like it holds a secret.
+- Stay well under the rate limit, and stop on a 429.
+
+With no sandbox credential, write no `live` source. The report then says which facts were not observed.
+
+## authored
+
+- Collect every `unknown` item and every fact no source settles in `guide-work/questions.md`, each with the item id and why it matters.
+- Ask the user once who answers for the provider, and put the questions to that person together.
+- An answer becomes a record with `evidence` `authored` and a source naming the author, the date and the question.
+- Do not answer on the provider's behalf. An unanswered question stays `unknown`, and the report lists it.
+
+## When sources disagree
+
+Write one record with both sources and a `conflict` line naming them and which the record follows. A sandbox observation outweighs a statement; the page about the topic outweighs a general page; the newer dated page outweighs the older. A definition that disagrees with the sandbox is reported to the user as something to fix in `src/spec/`: the guide does not describe faults of the definition or the SDK.
+
+## The second pass
+
+`guide.mjs sample` puts a random 10% of each records file into `guide-work/sample.jsonl`. For each record, open every source and decide:
+
+- **confirmed:** the sources state the fact as written, and every field follows from them;
+- **corrected:** the sources state it, but a field is wrong. Give the right value of each field you change, whole;
+- **rejected:** the sources do not state it, or it restates an SDK skill, or it is a rule about one operation.
+
+Write one line per record to `guide-work/review.jsonl`, then run `guide.mjs review`:
+
+```json
+{"id": "6.2.1", "verdict": "corrected", "reason": "The page says 100 at most, not 200.", "corrected": {"fields": {"default_page_size": 50, "max_page_size": 100}}}
+```
+
+If more than a quarter of one file's sample is corrected or rejected, go through all of that file's records the same way.

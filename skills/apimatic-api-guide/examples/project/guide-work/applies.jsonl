@@ -1,0 +1,45 @@
+{"item": "1.4", "applies": "yes"}
+{"item": "2.1", "applies": "yes"}
+{"item": "2.2", "applies": "no", "reason": "the account has no setup that changes what calls return"}
+{"item": "2.3", "applies": "no", "reason": "the provider has one API and no client library"}
+{"item": "3.1", "applies": "yes"}
+{"item": "3.2", "applies": "yes"}
+{"item": "3.3", "applies": "no", "reason": "an API key has full access to the account; there are no scopes"}
+{"item": "3.4", "applies": "yes"}
+{"item": "3.6", "applies": "yes"}
+{"item": "5.1", "applies": "yes"}
+{"item": "5.3", "applies": "no", "reason": "the API has no versions of its own"}
+{"item": "5.4", "applies": "yes"}
+{"item": "5.5", "applies": "yes"}
+{"item": "6.1", "applies": "yes"}
+{"item": "6.2", "applies": "yes"}
+{"item": "6.3", "applies": "yes"}
+{"item": "6.4", "applies": "yes"}
+{"item": "6.5", "applies": "yes"}
+{"item": "6.6", "applies": "no", "reason": "the recipe reads each resource once; nothing is cached"}
+{"item": "6.7", "applies": "no", "reason": "the only ordering concern is event order, which item 7.3 covers"}
+{"item": "7.1", "applies": "yes"}
+{"item": "7.2", "applies": "yes"}
+{"item": "7.3", "applies": "yes"}
+{"item": "7.4", "applies": "no", "reason": "the provider ships nothing the end user sees"}
+{"item": "7.5", "applies": "no", "reason": "plans exist in every account; nothing has to be created first"}
+{"item": "7.6", "applies": "no", "reason": "the app keeps only the subscription id"}
+{"item": "7.7", "applies": "no", "reason": "access follows one status, which the recipe states"}
+{"item": "7.8", "applies": "yes"}
+{"item": "7.9", "applies": "yes"}
+{"item": "8.1", "applies": "yes"}
+{"item": "8.2", "applies": "no", "reason": "the docs name no way to send a test event"}
+{"item": "8.3", "applies": "yes"}
+{"item": "8.4", "applies": "yes"}
+{"item": "9.1", "applies": "yes"}
+{"item": "9.2", "applies": "yes"}
+{"item": "9.3", "applies": "no", "reason": "the provider reviews nothing before production use"}
+{"item": "10.3", "applies": "yes"}
+{"item": "10.4", "applies": "yes"}
+{"item": "10.6", "applies": "yes"}
+{"item": "10.7", "applies": "yes"}
+{"item": "11.2", "applies": "yes"}
+{"item": "11.3", "applies": "no", "reason": "no step needs a fixed message beyond the secret request of item 3.6"}
+{"item": "11.4", "applies": "yes"}
+{"item": "11.7", "applies": "yes"}
+{"item": "12.6", "applies": "yes"}

@@ -1,0 +1,89 @@
+# Item cards: make calls and handle responses (stages 5 and 6)
+
+Read `records.md` first. A fact about one operation is a business rule and belongs to the `apimatic-business-rules` skill; these cards hold the conventions of the API as a whole.
+
+## 5.1 Build a correct request
+
+- **Applies when:** always. Carried by the SDK map and `business-rules/`, so it needs no record.
+- **Must state:** nothing in the guide. Each operation's contract is in the SDK map.
+- **Done when:** every operation named in a record or a recipe exists in the definition (`guide.mjs` checks this), and every SDK call in a code file exists in the SDK (the type-check shows this).
+
+## 5.3 Pin the API version
+
+- **Applies when:** the API has versions of its own, apart from the SDK's version.
+- **Variants:** no versioning (a "no"); the version in the path; a dated version header; a default version set on the account; a query parameter; fixed by the SDK build.
+- **Must state:** the API version the SDK was built from; how a call selects a version, and what applies when it sends none; how long an older version is served and any date on which a version or operation stops working; what the provider counts as a breaking change; where the provider announces changes.
+- **Sources:** spec, sdk, web, live.
+- **Done when:** the stated version is the API's and not the SDK package's.
+
+## 5.4 Check generated code before running it
+
+- **Applies when:** always.
+- **Variants:** compile or type-check against the typed SDK; validate a value against the SDK's model at run time; send the call to the mock server and read its mismatch report; a validator the provider publishes.
+- **Must state:** the command for each language; the order of the checks (type-check, then the tests, then the sandbox).
+- **Sources:** sdk, authored.
+- **Done when:** the checks run on a clean copy of one template.
+
+## 5.5 Base URL, gateway and auth header
+
+- **Applies when:** always. A host that sends calls through its own proxy adds a host record.
+- **Variants:** direct to the provider through the SDK's server environment; a custom base URL (region, tenant, self-hosted); a host proxy that adds the credential; an outbound allowlist.
+- **Must state:** the SDK option that sets the base URL; every server group that must be redirected with it, the token endpoint included; headers the provider requires besides authentication. A host record adds the proxy address pattern, how the SDK is given it (a base URL or a custom fetch), what the proxy adds and what the app must not send.
+- **Sources:** spec, sdk; host records from the host's public docs.
+- **Done when:** a test builds the client with each adapter's settings and the request goes to the expected host.
+
+## 6.1 Parse the response shape
+
+- **Applies when:** always.
+- **Variants:** the bare resource; an envelope with data and metadata; a list envelope; a union chosen by a discriminator; errors inside a 200 body; no body; a file or a stream; a job handle to poll.
+- **Must state:** the envelope's fields and where the SDK exposes them; fields that are null in practice; money units; date and time format and zone; id formats; for a file the API produces (a report or an export), its format and columns; what the app does with a value the SDK cannot place, such as an unknown enum value.
+- **Sources:** spec, sdk, live, docs.
+- **Done when:** each "null in practice" claim has a `live` source.
+
+## 6.2 Page through lists
+
+- **Applies when:** any operation returns a list.
+- **Variants:** no paging; offset and limit; page number and size; a cursor or token; a next-page URL in the body; a Link header; paging by last id or time.
+- **Must state:** default and maximum page size; default order; the end-of-list signal; whether a total is given; the SDK's paging helper, and the operations that must be paged by hand; whether writes during a walk can skip or repeat items; the filter or search syntax, when lists take one.
+- **Sources:** spec, sdk, docs, live.
+- **Done when:** the variant matches how the SDK pages each list operation.
+
+## 6.3 Recover from errors
+
+- **Applies when:** always.
+- **Variants:** *Body:* a problem-details object; a provider envelope with a code and field errors; plain text; errors inside a 200 body. *Identity:* the status only; a machine-readable code; a code with field errors.
+- **Must state:** the body shape and the SDK error type that carries it; a table of code, meaning, what the app does and what to tell the user; which errors may be retried; the request id to log; what the app does when the credential is revoked, which is never to grant access.
+- **Sources:** spec, sdk, docs or web, live.
+- **Done when:** every code in the table has a source. Handling code stays in the error-handling skill of each language.
+
+## 6.4 Respect rate limits and retry
+
+- **Applies when:** always. When the provider documents no limit, one record says so.
+- **Variants:** not documented; a fixed window per key; limits per group of endpoints; a concurrency limit; a quota per day or month; a cost in points per call.
+- **Must state:** the numbers, their unit and what they count per (key, account, address); the response headers; the status and body when exceeded, and how long to wait; what the SDK retries by default, and what the app must change; response times the provider states, the operations that are slow, and the timeout to set; differences in the sandbox.
+- **Sources:** docs or web, sdk (the retry settings), live.
+- **Done when:** the SDK's default retry statuses are compared with the provider's guidance, and each difference is a record.
+
+## 6.5 Make writes safe to repeat
+
+- **Applies when:** the API has any write.
+- **Variants:** an idempotency key the provider documents; writes that are repeatable by design (a PUT, or a unique client reference); none documented, so the app records a claim before the write and re-reads after an unknown result; conditional writes with a version check.
+- **Must state:** the variant for each class of write; for a key, the header name, how long it is remembered and what a repeat returns; what the SDK sends by default and whether the provider honours it; the three results of a write (refused, unknown, not sent) and how to settle an unknown one.
+- **Sources:** docs or web, spec, sdk, live.
+- **Done when:** a test repeats one write and shows one resource.
+
+## 6.6 Decide what to cache and how fresh it must be
+
+- **Applies when:** the app reads the same data more than once per user action, or calls are limited or billed.
+- **Variants:** no cache; a short lifetime for catalog-like reads; a local copy kept current by webhooks; conditional reads with an ETag.
+- **Must state, per class of data:** its source of truth; the longest it may be out of date; what invalidates it; what is never cached.
+- **Sources:** authored, docs.
+- **Done when:** every read in a recipe falls in one class.
+
+## 6.7 Avoid race conditions
+
+- **Applies when:** two callers can change one resource, events can arrive out of order, or the app runs more than one instance.
+- **Variants:** none known; version checks that answer 409 or 412; provider locks that refuse a second change in progress; events delivered twice or out of order; reads that lag behind writes; scheduled jobs run by several instances.
+- **Must state:** the operations that can conflict and the status returned; the pattern for each (re-read and retry, newest timestamp wins, lease a job); which jobs are safe on several instances.
+- **Sources:** docs, live, authored.
+- **Done when:** every scheduled job in a script or template says whether two copies may run.

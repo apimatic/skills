@@ -1,0 +1,7 @@
+{
+  "call": "listCustomers",
+  "request": { "method": "GET", "url": "https://sandbox.api.example-billing.test/customers?limit=1", "authorization": "removed" },
+  "status": 200,
+  "response": { "data": [{ "id": "cus_01", "email": "removed" }], "next_cursor": "cur_02" },
+  "date": "2026-12-24"
+}
