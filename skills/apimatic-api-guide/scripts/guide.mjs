@@ -1148,7 +1148,7 @@ function blindStatus(prj, api, work, rendered) {
   for (const y of runs) if (y.r.kind === 'question' && byId.has(y.r.record)) lastByRecord.set(y.r.record, y.r);
   const covered = new Set();
   for (const [id, q] of lastByRecord) if (q.verdict === 'pass' && q.fingerprint === recordFingerprint(byId.get(id))) covered.add(ITEM.get(byId.get(id).item).home);
-  rows.push(['questions of fact', '', '', `${covered.size} of ${need} parts have a passing question${covered.size ? ` (${[...covered].join(', ')})` : ''}`]);
+  rows.push(['questions of fact', '', '', `${plural(covered.size, 'part')} with a passing question, ${need} needed${covered.size ? ` (${[...covered].join(', ')})` : ''}`]);
   if (covered.size < need) needed.push(`questions of fact: ${covered.size} of ${need} parts have a passing, current question; ask about a record of ${need - covered.size} more of: ${parts.filter((h) => !covered.has(h)).join(', ')}`);
   return { errors, needed, rows, byId };
 }
