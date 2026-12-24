@@ -1,6 +1,6 @@
 # Example Billing: API guide
 
-31 facts about Example Billing beyond its request and response contracts, 1 recipe and 1 host adapter. Of the 48 items, 34 apply, 14 do not.
+30 facts about Example Billing beyond its request and response contracts, 1 recipe and 1 host adapter. Of the 47 items, 33 apply, 14 do not.
 
 - Open the file of the stage the work is in, not the whole folder.
 - A rule about one operation is in `business-rules/`, and the contract of each operation is in the SDK map. This folder does not repeat them.
@@ -50,7 +50,6 @@
 | 10.4 | Debug production problems | yes | request ids in responses | `operate.md` | 1 | 1 stated |
 | 10.6 | Rotate, revoke or remove an integration | yes | rotate a key | `operate.md` | 1 | 1 authored |
 | 10.7 | Track usage and cost | yes | the dashboard only | `operate.md` | 1 | 1 stated |
-| 11.1 | Stop and ask before writes and destructive actions | yes | actions that need the user's yes | `working-rules.md` | 1 | 1 authored |
 | 11.2 | Ask the user for business inputs | yes | inputs asked once | `working-rules.md` | 1 | 1 authored |
 | 11.3 | Tell the user the right thing | no: no step needs a fixed message beyond the secret request of item 3.6 |  |  |  |  |
 | 11.4 | Avoid known mistakes | yes | rules taken from the provider's docs | `working-rules.md` | 1 | 1 stated |

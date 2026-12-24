@@ -116,7 +116,7 @@ Run `node <skill-dir>/scripts/guide.mjs items`. For each item, read its card and
 | 5.1 to 5.5, 6.1 to 6.7 | `references/items-calls-responses.md` |
 | 7.1 to 7.9 | `references/items-flows.md` |
 | 8.1 to 8.4, 9.1 to 9.3, 10.1 to 10.7 | `references/items-test-operate.md` |
-| 11.1 to 11.7, 12.6 | `references/items-working.md` |
+| 11.2 to 11.7, 12.6 | `references/items-working.md` |
 
 Decide from the facts and the docs. Where they do not settle it, answer `unknown` with the question, and add the question to `guide-work/questions.md`. Some lines of a card can only be finished later: the permissions of each recipe in Step 6, the variables the code reads in Step 7.
 

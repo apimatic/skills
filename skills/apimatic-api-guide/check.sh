@@ -401,7 +401,7 @@ fi
 # ─────────────────────────────────────────────
 separator "the code against the records"
 
-if (cd "$EXAMPLE" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 16 records and recipe steps compared with the code, none contradicted' "$TMP/out.txt"; then
+if (cd "$EXAMPLE" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 15 records and recipe steps compared with the code, none contradicted' "$TMP/out.txt"; then
   pass "codecheck accepts the example: every record the code should apply is compared"
 else
   fail "codecheck fails on the example:"; cat "$TMP/out.txt"

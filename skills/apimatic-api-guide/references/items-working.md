@@ -4,14 +4,6 @@ Read `records.md` first. No definition or docs page states most of these facts. 
 
 The guide does not tell an app where its files go or in which order to build them. The project's own conventions, and the plan the integrate skill has the agent write, decide that.
 
-## 11.1 Stop and ask before writes and destructive actions
-
-- **Applies when:** an agent or the app can change or remove something at the provider.
-- **Variants:** actions that need the user's yes; actions the agent may take alone in the sandbox; actions only the account owner can take.
-- **Must state:** the list of actions that wait for the user's yes for that action, in `fields.needs_a_yes`: any write with a live credential, taking money or giving it back, ending something at once, deleting or archiving; what the agent may do alone (reads; sandbox writes it cleans up; and the sandbox setup that has to stay, such as the catalog and the webhook destination, which it names to the user); which group the calls the running app makes in live belong to (they follow the user's action in the app, not a yes in the chat); what only the owner can do in the dashboard.
-- **Sources:** docs or web, authored, pattern.
-- **Done when:** every write operation a recipe or a script calls falls in one of the three groups, and no script takes a listed action without a confirmation.
-
 ## 11.2 Ask the user for business inputs
 
 - **Applies when:** any recipe needs a decision only the user can make.
@@ -24,7 +16,7 @@ The guide does not tell an app where its files go or in which order to build the
 
 - **Applies when:** any step needs the user to act, or to learn a result.
 - **Variants:** a message that asks the user to do something (create a key, approve a domain); a message that reports a result; a message that says a request cannot be served.
-- **Must state:** one record per message: the moment it is sent, in the statement; the exact text with named slots, in `fields.message`; the link format. Among them: the message that asks for the yes of item 11.1, which names the action and what it changes, and the message for a request the API cannot serve, which names the nearest thing it can (item 7.9). Also the observable checks that mean a stage is done.
+- **Must state:** one record per message: the moment it is sent, in the statement; the exact text with named slots, in `fields.message`; the link format. Among them: the message for a request the API cannot serve, which names the nearest thing it can (item 7.9). Also the observable checks that mean a stage is done.
 - **Sources:** authored.
 - **Done when:** every point at which a recipe waits for the user has a message.
 

@@ -2,15 +2,6 @@
 
 How an agent works with this API: when to stop and ask, inputs to ask for, fixed messages, rules and scripts. Written from records by `guide.mjs write`; each line ends with its evidence, its sources and its id.
 
-## 11.1 Stop and ask before writes and destructive actions
-
-Variant: `actions that need the user's yes`.
-
-- Ask the user before any call with a live key that creates, changes or cancels something. *(authored; provider, 2026-12-24; `11.1.1`)*
-  - needs a yes:
-    - creating a subscription with a live key
-    - cancelling a subscription
-
 ## 11.2 Ask the user for business inputs
 
 Variant: `inputs asked once`.

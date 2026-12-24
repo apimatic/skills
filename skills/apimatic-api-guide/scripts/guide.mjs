@@ -73,7 +73,6 @@ const ITEMS = [
   ['10.4', 'Debug production problems', 'operate.md', 'always'],
   ['10.6', 'Rotate, revoke or remove an integration', 'operate.md', 'always'],
   ['10.7', 'Track usage and cost', 'operate.md', 'item 1.4 applies'],
-  ['11.1', 'Stop and ask before writes and destructive actions', 'working-rules.md', 'an agent or the app can change or remove something at the provider'],
   ['11.2', 'Ask the user for business inputs', 'working-rules.md', 'any recipe needs a decision only the user can make'],
   ['11.3', 'Tell the user the right thing', 'working-rules.md', 'any step needs the user to act, or to learn a result'],
   ['11.4', 'Avoid known mistakes', 'working-rules.md', 'always'],
@@ -1174,7 +1173,7 @@ function cmdBlind(prj, opts) {
 
 // guide-work/code-review.jsonl holds one line per record and language: where the code applies the record, that no
 // code does, or that the code contradicts it. The newest line of a record and language decides.
-const CODE_ITEMS = new Set(['3.1', '3.2', '3.3', '3.4', '3.6', '6.1', '6.2', '6.3', '6.4', '6.5', '6.6', '6.7', '7.2', '7.3', '7.4', '7.5', '7.6', '7.7', '11.1']);
+const CODE_ITEMS = new Set(['3.1', '3.2', '3.3', '3.4', '3.6', '6.1', '6.2', '6.3', '6.4', '6.5', '6.6', '6.7', '7.2', '7.3', '7.4', '7.5', '7.6', '7.7']);
 const CODE_VERDICTS = ['applied', 'no_code', 'contradicted'];
 
 // A path inside a guide skill of the plugin, which exists there only after assemble, read from src/guide/code/.
@@ -1399,7 +1398,6 @@ function languageSkill(prj, api, work, rendered, lang, slug) {
     `This skill holds the code. The facts are in \`<plugin-root>/api-guide/\` (the plugin root is the directory holding \`skills/\`): open \`api-guide/index.md\` first, then only the file of the stage the work is in. \`${lang}-integrate-${slug}\` stays the SDK workflow, and every call goes through the SDK.`, ''];
   if (work.recipes.length) out.push('## Goals and recipes', '', ...mdTable(['Goal', 'Built', 'Recipe'], work.recipes.map((x) => [x.r.goal, x.r.default ? 'by default' : 'on request', `\`api-guide/recipes/${x.id}.md\``])), '');
   const section = (title, id, intro) => { const rs = recs(id); if (rs.length) out.push(`## ${title}`, '', ...(intro ? [intro, ''] : []), ...rs.map((r, k) => `${k + 1}. ${sentence(r.statement)}`), ''); };
-  section('Stop and ask first', '11.1', 'Do none of these without the user\'s yes for that action.');
   section('Before you start', '11.2', 'Ask the user for these in one message, before creating anything. Fetch everything else yourself.');
   const files = codeFiles(prj, lang);
   for (const d of CODE_FOLDERS) {

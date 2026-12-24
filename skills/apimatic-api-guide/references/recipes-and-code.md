@@ -53,7 +53,7 @@ A file that fails a check is fixed or removed before `assemble`.
 
 Type-checks and tests show that the code runs. They do not show that it does what the guide says, and a test can assert the fault. So the code, tests included, is compared with the records by an agent that wrote neither (a fresh subagent; you yourself only when you cannot start one, and then say so in the report). Give the reviewer the records, the recipes, the code and this section. Do not tell it what you expect it to find.
 
-For each language with code, the reviewer writes lines to `guide-work/code-review.jsonl`: one for every record the code should apply (the records of stages 3, 6 and 7 and of item 11.1, and any record whose `scope` names an operation a recipe calls), and one for every step of every recipe that has code. `guide.mjs codecheck` lists them. The examples are from this skill's example project:
+For each language with code, the reviewer writes lines to `guide-work/code-review.jsonl`: one for every record the code should apply (the records of stages 3, 6 and 7, and any record whose `scope` names an operation a recipe calls), and one for every step of every recipe that has code. `guide.mjs codecheck` lists them. The examples are from this skill's example project:
 
 ```json
 {"record": "6.5.1", "language": "typescript", "verdict": "applied", "where": "templates/subscriptions.ts", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
