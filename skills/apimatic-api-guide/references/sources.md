@@ -54,7 +54,9 @@ With no sandbox credential, write no `live` source. The report then says which f
 
 ## When sources disagree
 
-Write one record with both sources and a `conflict` line naming them and which the record follows. A sandbox observation outweighs a statement; the page about the topic outweighs a general page; the newer dated page outweighs the older. A definition that disagrees with the sandbox is reported to the user as something to fix in `src/spec/`: the guide does not describe faults of the definition or the SDK.
+Write one record with both sources and a `conflict` line naming them and which the record follows. A sandbox observation outweighs a statement; the page about the topic outweighs a general page; the newer dated page outweighs the older.
+
+A definition that disagrees with the sandbox is different: the SDK is built from it, so the code cannot work until it is fixed. Do not record the fault as a fact, and do not work around it. Fix the definition and regenerate, as *When the definition is wrong* in `SKILL.md` says.
 
 ## The second pass
 

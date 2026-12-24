@@ -63,6 +63,7 @@ The records are the source of `src/guide/`; the next run builds on them. Keep `g
 - About to call production, write in the sandbox without saying what you create, or ask for a key's value → sandbox only, read first, credentials by variable name only
 - About to put a key, a token, an account id or personal data in a record, an evidence file or a code file → replace it; everything in `src/guide/` is published
 - About to write a raw HTTP call or your own request or response type in a code file → every call goes through the SDK and its models
+- About to note a fault of the definition and move on, or to write code around it → fix the definition and regenerate the SDK (*When the definition is wrong*)
 - About to say where the app's files go or in which order to build it → the guide gives facts, recipes and code; the project decides its structure
 - About to edit a `.md` file in `src/guide/`, or to give or change an id → change the records, then run `guide.mjs write`
 - About to leave an item out → answer every item in `applies.jsonl`: yes, no with the reason, or unknown with the question
@@ -102,7 +103,7 @@ Run `node <skill-dir>/scripts/guide.mjs items`. For each item, read its card and
 | 1.4, 2.1 to 2.3, 3.1 to 3.6 | `references/items-choose-access.md` |
 | 5.1 to 5.5, 6.1 to 6.7 | `references/items-calls-responses.md` |
 | 7.1 to 7.9 | `references/items-flows.md` |
-| 8.1 to 8.4, 9.1 to 9.3, 10.3 to 10.7 | `references/items-test-operate.md` |
+| 8.1 to 8.4, 9.1 to 9.3, 10.1 to 10.7 | `references/items-test-operate.md` |
 | 11.2 to 11.7, 12.6 | `references/items-working.md` |
 
 Decide from the facts and the docs. Where they do not settle it, answer `unknown` with the question, and add the question to `guide-work/questions.md`.
@@ -151,9 +152,18 @@ Tell the user, briefly:
 - the evidence: how many records are stated, observed, both and authored, and which recipes ran in the sandbox;
 - the second pass: how many records were checked, confirmed, corrected and rejected;
 - what was not tested, in one line: without a sandbox credential nothing was observed, and web pages were read on the dates the records give;
-- conflicts between sources, faults found in the definition or the SDK, and sandbox objects left behind;
+- conflicts between sources, the fixes made to the definition and any fault left unfixed (`guide-work/spec-fixes.md`), and sandbox objects left behind;
 - the open questions for the provider, all together;
 - next: publish the plugin (`apimatic plugin publish`, in the `apimatic-portal` skill); keep `guide-work/` for the next run.
+
+## When the definition is wrong
+
+A sandbox call can contradict the definition: a field comes back null that it declares non-nullable, a status arrives that it does not declare, a parameter it marks optional is refused. The SDK is generated from the definition, so it is wrong in the same place, and no fact or code in the guide can make it work. The fault is fixed in the definition; an agent that uses the plugin never meets it.
+
+1. Save the evidence under `guide-work/live/`, and add the fault to `guide-work/spec-fixes.md`: the place in the definition, what it says, what the sandbox showed, and the smallest change that makes them agree.
+2. At the end of the step you are in, show the user the list once and ask whether to make the changes in `src/spec/`. Change only what a sandbox call or the provider's own docs show; never tidy the definition otherwise.
+3. With a yes: make the changes, run `apimatic api validate`, then `apimatic plugin generate --force` so the plugin's SDK follows, and `guide.mjs facts`. Run `guide.mjs quotes` (a `spec` quote may have moved), type-check and test the code again, and run `assemble` again at Step 9. If the SDK is also published as a package, tell the user it must be published again; do not publish it yourself.
+4. With a no: leave out the recipe step or the code the fault breaks, keep the entry in `spec-fixes.md` marked as declined, and name it in the report.
 
 ## Running it again
 

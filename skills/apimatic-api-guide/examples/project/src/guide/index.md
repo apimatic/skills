@@ -1,6 +1,6 @@
 # Example Billing: API guide
 
-28 facts about Example Billing beyond its request and response contracts, 1 recipe and 1 host adapter. Of the 45 items, 32 apply, 13 do not.
+29 facts about Example Billing beyond its request and response contracts, 1 recipe and 1 host adapter. Of the 47 items, 33 apply, 14 do not.
 
 - Open the file of the stage the work is in, not the whole folder.
 - A rule about one operation is in `business-rules/`, and the contract of each operation is in the SDK map. This folder does not repeat them.
@@ -44,6 +44,8 @@
 | 9.1 | Switch to live keys safely | yes | a key change only | `go-live.md` | 1 | 1 authored |
 | 9.2 | Production variables and domains | yes | one table of variables | `go-live.md` | 1 | 1 authored |
 | 9.3 | Pass provider review | no: the provider reviews nothing before production use |  |  |  |  |
+| 10.1 | Notice changes and deprecations | yes | a dated changelog page | `operate.md` | 1 | 1 stated |
+| 10.2 | Migrate versions | no: the API has one version and no published migration |  |  |  |  |
 | 10.3 | Know if the provider is down | yes | a status page with a machine-readable feed | `operate.md` | 1 | 1 stated |
 | 10.4 | Debug production problems | yes | request ids in responses | `operate.md` | 1 | 1 stated |
 | 10.6 | Rotate, revoke or remove an integration | yes | rotate a key | `operate.md` | 1 | 1 authored |

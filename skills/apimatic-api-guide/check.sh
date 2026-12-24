@@ -166,6 +166,12 @@ else
   fail "facts misses an operation, the idempotency header or the webhook"
 fi
 
+if grep -qF 'Operations marked deprecated: 0.' "$EXAMPLE/guide-work/spec-facts.md"; then
+  pass "facts counts the operations the definition marks deprecated"
+else
+  fail "facts does not count deprecated operations"
+fi
+
 if (cd "$EXAMPLE" && node "$GUIDE" quotes > "$TMP/out.txt" 2>&1); then
   pass "quotes finds every quote of the example"
 else

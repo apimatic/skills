@@ -12,7 +12,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** the API has versions of its own, apart from the SDK's version.
 - **Variants:** no versioning (a "no"); the version in the path; a dated version header; a default version set on the account; a query parameter; fixed by the SDK build.
-- **Must state:** the API version the SDK was built from; how a call selects a version, and what applies when it sends none; how long an older version is served and any date on which a version or operation stops working; what the provider counts as a breaking change; where the provider announces changes.
+- **Must state:** the API version the SDK was built from; how a call selects a version, and what applies when it sends none. How changes are announced, and when a version stops working, are item 10.1.
 - **Sources:** spec, sdk, web, live.
 - **Done when:** the stated version is the API's and not the SDK package's.
 

@@ -59,6 +59,8 @@ const ITEMS = [
   ['9.1', 'Switch to live keys safely', 'go-live.md', 'the API has more than one environment or any approval step'],
   ['9.2', 'Production variables and domains', 'go-live.md', 'always'],
   ['9.3', 'Pass provider review', 'go-live.md', 'the provider reviews anything before production use'],
+  ['10.1', 'Notice changes and deprecations', 'operate.md', 'always'],
+  ['10.2', 'Migrate versions', 'operate.md', 'the API has more than one version in service, or the provider has published a migration'],
   ['10.3', 'Know if the provider is down', 'operate.md', 'always'],
   ['10.4', 'Debug production problems', 'operate.md', 'always'],
   ['10.6', 'Rotate, revoke or remove an integration', 'operate.md', 'always'],
@@ -83,7 +85,7 @@ const HOMES = {
   'data.md': ['Data', 'Objects to create first, what to store, and how access is decided.'],
   'testing.md': ['Testing', 'Checks before a call runs, test data, simulated events, automated tests and the first real call.'],
   'go-live.md': ['Go live', 'Moving to production: the steps, the variables and addresses, and provider reviews.'],
-  'operate.md': ['Operate', 'Provider status, debugging, rotating and removing credentials, usage and cost.'],
+  'operate.md': ['Operate', 'Changes and migrations, provider status, debugging, rotating and removing credentials, usage and cost.'],
   'working-rules.md': ['Working rules', 'How an agent works with this API: inputs to ask for, fixed messages, rules and scripts.'],
 };
 
@@ -489,6 +491,11 @@ function cmdFacts(prj) {
       if (p.in === 'query' && /^(limit|offset|page|per_?page|page_?size|page_?number|cursor|after|before|starting_?after|ending_?before|next|next_?token|page_?token|skip|top|max_?results|count|order_?by|sort)$/i.test(p.name)) count(pageParams, p.name);
     }
     out.push(`- Version in the path: ${top(versioned)}. Version headers: ${top(versionHeaders)}.`, '');
+
+    const deprecated = ops.filter((o) => o.op.deprecated === true);
+    const deprecatedParams = ops.reduce((n, o) => n + params(o).filter((p) => p.deprecated === true).length, 0);
+    out.push('### Deprecations (items 10.1, 10.2)', '');
+    out.push(`- Operations marked deprecated: ${deprecated.length}${deprecated.length ? `: ${deprecated.slice(0, 60).map((o) => `\`${o.name}\``).join(', ')}${deprecated.length > 60 ? ', ...' : ''}` : ''}. Parameters marked deprecated: ${deprecatedParams}.`, '');
 
     out.push('### Lists and paging (item 6.2)', '');
     out.push(`- Query parameters that look like paging or ordering, with the number of operations that take them: ${top(pageParams, 20)}.`);

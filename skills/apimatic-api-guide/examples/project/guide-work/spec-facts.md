@@ -22,6 +22,10 @@ A fact here is not a record: write the record, with a `spec` source and an exact
 
 - Version in the path: none. Version headers: none.
 
+### Deprecations (items 10.1, 10.2)
+
+- Operations marked deprecated: 0. Parameters marked deprecated: 0.
+
 ### Lists and paging (item 6.2)
 
 - Query parameters that look like paging or ordering, with the number of operations that take them: `after` (1), `limit` (1).

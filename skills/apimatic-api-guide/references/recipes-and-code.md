@@ -38,7 +38,7 @@ Rules for every code file:
 - **Every call to the API goes through the SDK.** No raw HTTP call, and no hand-written request, response or webhook type where the SDK exports one. Look the operation up in the SDK map first.
 - **It does not restate an SDK skill.** Client construction, retries, error handling and the testing seams are described there; the code uses them.
 - **It holds no secret, no account id and no personal data.** Fixtures have them replaced.
-- **It does not work around a fault of the SDK or the definition.** Report the fault to the user instead.
+- **It does not work around a fault of the SDK or the definition.** Fix the definition and regenerate the SDK (*When the definition is wrong* in `SKILL.md`), then write the code against the corrected SDK.
 
 ### Checking the code
 

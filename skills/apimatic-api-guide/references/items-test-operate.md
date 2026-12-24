@@ -58,6 +58,22 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 - **Sources:** web, authored.
 - **Done when:** each review has a waiting time with a source, and item 9.1 raises the longest one first.
 
+## 10.1 Notice changes and deprecations
+
+- **Applies when:** always. When the provider announces changes nowhere, one record says so.
+- **Variants:** a dated changelog page; a feed or mailing list; deprecation or sunset headers on responses; operations and fields marked deprecated in the definition; announcements in the dashboard only; none.
+- **Must state:** where changes are announced and how to follow them; how a deprecation is signalled; each operation or field the definition marks deprecated, with what replaces it; the date on which a version or operation stops working, when one is given; how much notice the provider commits to; what the provider counts as a breaking change; how a feature in beta is labelled, and what may change in it.
+- **Sources:** spec (the deprecated marks), web, docs.
+- **Done when:** every operation the definition marks deprecated is in a record with its replacement or "none stated", and the changelog has a `web` source with its date. An agent is told to read the changelog since the date of the newest record before it writes code.
+
+## 10.2 Migrate versions
+
+- **Applies when:** the API has more than one version in service, or the provider has published a migration between its versions, generations or products.
+- **Variants:** between dated versions; between major versions or generations; from an older product of the same provider; none (a "no").
+- **Must state, per migration:** from which version to which; the deadline; a table of what changed (the old operation, field or behaviour, the new one, and what the app changes); whether old and new can run side by side, and the order of work; data that must be moved; how to test the result. A migration with ordered calls is also a recipe, built on request.
+- **Sources:** web, docs, spec.
+- **Done when:** every row of the table has a source, and every operation it names exists in the definition. Moving code to a new SDK version stays in the upgrade skill of each language, and moving from another provider's API stays with the business context of the `apimatic-business-rules` skill.
+
 ## 10.3 Know if the provider is down
 
 - **Applies when:** always. When the provider has no status page, one record says so.

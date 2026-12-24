@@ -34,6 +34,8 @@
 {"item": "9.1", "applies": "yes"}
 {"item": "9.2", "applies": "yes"}
 {"item": "9.3", "applies": "no", "reason": "the provider reviews nothing before production use"}
+{"item": "10.1", "applies": "yes"}
+{"item": "10.2", "applies": "no", "reason": "the API has one version and no published migration"}
 {"item": "10.3", "applies": "yes"}
 {"item": "10.4", "applies": "yes"}
 {"item": "10.6", "applies": "yes"}

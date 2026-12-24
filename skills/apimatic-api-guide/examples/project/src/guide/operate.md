@@ -1,6 +1,14 @@
 # Example Billing: Operate
 
-Provider status, debugging, rotating and removing credentials, usage and cost. Written from records by `guide.mjs write`; each line ends with its evidence, its sources and its id.
+Changes and migrations, provider status, debugging, rotating and removing credentials, usage and cost. Written from records by `guide.mjs write`; each line ends with its evidence, its sources and its id.
+
+## 10.1 Notice changes and deprecations
+
+Variant: `a dated changelog page`.
+
+- Changes are listed on the changelog page, newest first; a breaking change is announced at least 90 days ahead. *(stated; web https://example-billing.test/changelog, read 2026-12-24; `10.1.1`)*
+  - notice: 90 days
+  - breaking: removing a field or an operation; adding one is not
 
 ## 10.3 Know if the provider is down
 
