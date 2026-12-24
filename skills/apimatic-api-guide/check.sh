@@ -270,6 +270,10 @@ expect_check_fails "a pattern source without a reason" \
   'edit_record lifecycle.jsonl 5.4.1 "delete r.sources[0].reason"'
 expect_check_fails "a record whose only source is a pattern, marked as stated" \
   'edit_record lifecycle.jsonl 5.4.1 "r.evidence = \"stated\""'
+expect_check_fails "a not_served entry without what to do instead" \
+  'edit_record decide.jsonl 7.9.2 "r.fields.not_served = [{goal: \"take a one-time payment\"}]"'
+expect_check_fails "a recipe that names a record that does not exist" \
+  'edit_recipe "r.records = [\"6.5.9\"]"'
 expect_check_fails "a recipe no goal leads to" \
   'edit_record decide.jsonl 7.9.1 "delete r.fields.recipe"'
 expect_check_fails "a file of src/guide/ edited by hand" \
@@ -312,8 +316,10 @@ node -e '
   for (let k = 0; k < 60; k++) lines.push(JSON.stringify({ ...base, statement: `Error code number ${k} means the request was refused for reason ${k}, and the app shows the message and stops ` + "x".repeat(200) }));
   fs.writeFileSync(f, lines.join("\n") + "\n");
 ' "$TMP/p/guide-work/records/calls-responses.jsonl"
-if (cd "$TMP/p" && node "$GUIDE" write > "$TMP/out.txt" 2>&1) && [ -f "$TMP/p/src/guide/responses-6.3.md" ] && grep -qF 'responses-6.2.md' "$TMP/p/src/guide/responses.md" && grep -qF '`responses-6.3.md`' "$TMP/p/src/guide/index.md"; then
-  pass "write splits a part over its limit by item, and the index points at the new files"
+if (cd "$TMP/p" && node "$GUIDE" write > "$TMP/out.txt" 2>&1) && [ -f "$TMP/p/src/guide/responses-6.2.md" ] && grep -qF 'responses-6.2.md' "$TMP/p/src/guide/responses.md" && grep -qF '`responses-6.2.md`' "$TMP/p/src/guide/index.md" \
+  && [ -f "$TMP/p/src/guide/responses-6.3-1.md" ] && [ -f "$TMP/p/src/guide/responses-6.3-2.md" ] && [ ! -f "$TMP/p/src/guide/responses-6.3.md" ] && grep -qF 'responses-6.3-2.md`: 6.3 Recover from errors, part 2 of' "$TMP/p/src/guide/responses.md" \
+  && [ "$(wc -c < "$TMP/p/src/guide/responses-6.3-1.md")" -le 16000 ] && ! grep -q '^warning: responses' "$TMP/out.txt"; then
+  pass "write splits a part over its limit by item, and an item over the limit into numbered parts"
 else
   fail "write does not split a part over its limit:"; cat "$TMP/out.txt"
 fi
@@ -335,10 +341,67 @@ else
   fail "review does not apply the verdicts"
 fi
 
+copy_example
+: > "$TMP/p/guide-work/review.jsonl"
+for id in 6.1.1 6.3.1 6.4.1; do echo "{\"id\": \"$id\", \"verdict\": \"confirmed\", \"reason\": \"test\"}" >> "$TMP/p/guide-work/review.jsonl"; done
+echo '{"id": "6.5.1", "verdict": "corrected", "reason": "a second page says it too", "corrected": {"conflict": null}}' >> "$TMP/p/guide-work/review.jsonl"
+echo '{"id": "6.2.1", "verdict": "corrected", "reason": "the page says 100", "corrected": {"fields": {"max_page_size": 100}}}' >> "$TMP/p/guide-work/review.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF '2 corrected (1 in what the record states, 1 in its sources only)' "$TMP/out.txt" && ! grep -q 'more than a quarter' "$TMP/out.txt"; then
+  pass "review counts a correction of sources apart from a correction of content"
+else
+  fail "review does not tell the two kinds of correction apart:"; cat "$TMP/out.txt"
+fi
+echo '{"id": "6.1.1", "verdict": "rejected", "reason": "no source states it"}' > "$TMP/p/guide-work/review.jsonl"
+echo '{"id": "6.3.1", "verdict": "confirmed", "reason": "test"}' >> "$TMP/p/guide-work/review.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF 'calls-responses.jsonl: 1 of 2 sampled records were rejected or wrong in what they state' "$TMP/out.txt"; then
+  pass "review names a records file with more than a quarter of its sample wrong"
+else
+  fail "review does not name the file to check whole:"; cat "$TMP/out.txt"
+fi
+
+# ─────────────────────────────────────────────
+separator "changes to existing records"
+
+copy_example
+mkdir -p "$TMP/p/guide-work/changes"
+echo '{"id": "6.2.1", "set": {"statement": "Lists return 50 items by default and 100 at most, newest first"}}' > "$TMP/p/guide-work/changes/a.jsonl"
+echo '{"id": "3.6.2", "remove": "the host no longer has that panel"}' > "$TMP/p/guide-work/changes/b.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" change guide-work/changes/a.jsonl guide-work/changes/b.jsonl > "$TMP/out.txt" 2>&1) && grep -qF '1 record changed and 1 removed, from 2 files' "$TMP/out.txt" \
+  && grep -qF '"statement":"Lists return 50 items by default and 100 at most, newest first"' "$TMP/p/guide-work/records/calls-responses.jsonl" && grep -qF '{"id":"3.6.2","removed":"the host no longer has that panel"}' "$TMP/p/guide-work/records/access.jsonl"; then
+  pass "change applies files of changes from several agents"
+else
+  fail "change does not apply the files:"; cat "$TMP/out.txt"
+fi
+
+expect_change_fails() {
+  local label="$1"; shift
+  copy_example; mkdir -p "$TMP/p/guide-work/changes"
+  printf '%s\n' "$1" > "$TMP/p/guide-work/changes/a.jsonl"; printf '%s\n' "${2:-}" > "$TMP/p/guide-work/changes/b.jsonl"
+  local before; before="$(cat "$TMP/p/guide-work/records/"*.jsonl | cksum)"
+  if ! (cd "$TMP/p" && node "$GUIDE" change guide-work/changes/a.jsonl guide-work/changes/b.jsonl > "$TMP/out.txt" 2>&1) && [ "$before" = "$(cat "$TMP/p/guide-work/records/"*.jsonl | cksum)" ]; then
+    pass "change refuses $label, and changes nothing"
+  else
+    fail "change accepts $label:"; cat "$TMP/out.txt"
+  fi
+}
+expect_change_fails "two changes to the same field of one record" '{"id": "6.2.1", "set": {"statement": "One"}}' '{"id": "6.2.1", "set": {"statement": "Two"}}'
+expect_change_fails "a change to a record another file removes" '{"id": "6.2.1", "set": {"statement": "One"}}' '{"id": "6.2.1", "remove": "gone"}'
+expect_change_fails "a change to an id no record has" '{"id": "6.2.99", "set": {"statement": "One"}}'
+expect_change_fails "a change that leaves a record invalid" '{"id": "6.2.1", "set": {"sources": []}}'
+expect_change_fails "a change of a record's item" '{"id": "6.2.1", "set": {"item": "6.3"}}'
+
+copy_example
+edit_record calls-responses.jsonl 6.5.1 'r.sources[0].line = 3'
+if (cd "$TMP/p" && node "$GUIDE" quotes > "$TMP/out.txt" 2>&1) && grep -qF '1 line number of spec and docs sources corrected' "$TMP/out.txt" && grep -F '"id":"6.5.1"' "$TMP/p/guide-work/records/calls-responses.jsonl" | grep -qF '"line":21'; then
+  pass "quotes corrects the line of a source whose quote moved"
+else
+  fail "quotes does not correct a line number:"; cat "$TMP/out.txt"
+fi
+
 # ─────────────────────────────────────────────
 separator "the code against the records"
 
-if (cd "$EXAMPLE" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 12 records compared with the code, none contradicted' "$TMP/out.txt"; then
+if (cd "$EXAMPLE" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 16 records and recipe steps compared with the code, none contradicted' "$TMP/out.txt"; then
   pass "codecheck accepts the example: every record the code should apply is compared"
 else
   fail "codecheck fails on the example:"; cat "$TMP/out.txt"
@@ -369,6 +432,12 @@ expect_review_fails "a record the code contradicts" \
   'edit_review "rows.push({ record: \"3.2.1\", language: \"typescript\", verdict: \"contradicted\", where: \"templates/client.ts\", note: \"falls back to the sandbox when the variable is unset\", reviewer: \"r\", date: \"2026-12-24\" })" && node "$GUIDE" codecheck > /dev/null 2>&1 || true'
 expect_review_fails "a comparison made before its code file changed" \
   'echo "// changed" >> src/guide/code/typescript/scripts/inspect.ts'
+expect_review_fails "a recipe step that was not compared with the code" \
+  'edit_review "rows = rows.filter((r) => !(r.recipe && r.step === 3))"'
+expect_review_fails "a no_code verdict given before a code file was added" \
+  'echo "// purpose: Shows prices to the user." > src/guide/code/typescript/templates/prices.ts'
+expect_review_fails "a record that governs an operation of a recipe and was not compared" \
+  'edit_record working-rules.jsonl 11.4.1 "r.scope = [\"createSubscription\"]" && node "$GUIDE" write > /dev/null && echo "{\"read\": true, \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> guide-work/contradictions.jsonl && node "$GUIDE" contradictions > /dev/null'
 expect_review_fails "a comparison that was never stamped" \
   'edit_review "rows.forEach((r) => { if (r.record === \"6.2.1\") delete r.fingerprint; })"'
 
@@ -384,6 +453,31 @@ expect_check_fails "a code review line that names a file that does not exist" \
   'edit_review "rows[1].where = \"templates/missing.ts\""'
 expect_check_fails "a code review line with no note for no_code" \
   'edit_review "delete rows[0].note"'
+
+# ─────────────────────────────────────────────
+separator "the guide against itself"
+
+if (cd "$EXAMPLE" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -q '^OK: the guide was read against itself as it is now; 1 contradiction found, all resolved' "$TMP/out.txt"; then
+  pass "contradictions accepts the example: read as it is now, every pair resolved"
+else
+  fail "contradictions fails on the example:"; cat "$TMP/out.txt"
+fi
+expect_review_fails "a guide that was never read against itself" \
+  ': > guide-work/contradictions.jsonl'
+expect_review_fails "a contradiction that is still open" \
+  'echo "{\"a\": \"6.2.1\", \"b\": \"rule:listCustomers.1\", \"what\": \"two page sizes\", \"resolved\": null, \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> guide-work/contradictions.jsonl'
+expect_review_fails "a record changed after the guide was last read against itself" \
+  'edit_record lifecycle.jsonl 10.3.1 "r.statement = \"The status page lists the API and the dashboard, with a feed at /history.rss\"" && node "$GUIDE" write > /dev/null'
+
+copy_example
+edit_record lifecycle.jsonl 10.3.1 'r.statement = "The status page lists the API and the dashboard, with a feed at /history.rss"'
+(cd "$TMP/p" && node "$GUIDE" write > /dev/null)
+if ! (cd "$TMP/p" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -qF '1 record or recipe changed since the guide was last read against itself: 10.3.1' "$TMP/out.txt" \
+  && echo '{"read": true, "reader": "r", "date": "2026-12-24"}' >> "$TMP/p/guide-work/contradictions.jsonl" && (cd "$TMP/p" && node "$GUIDE" contradictions > "$TMP/out.txt" 2>&1) && grep -qF '1 read stamped' "$TMP/out.txt"; then
+  pass "contradictions names what changed since the last read, and a new read clears it"
+else
+  fail "contradictions does not follow a changed record:"; cat "$TMP/out.txt"
+fi
 
 # ─────────────────────────────────────────────
 separator "blind runs"
@@ -453,6 +547,18 @@ fi
 
 expect_check_fails "a blind run marked pass with a criterion false" \
   'edit_blind "runs[0].criteria.flow_works = false"'
+copy_example
+node -e '
+  const fs = require("fs"); const f = process.argv[1]; const lines = fs.readFileSync(f, "utf8").split("\n").filter(Boolean);
+  const old = JSON.parse(lines[0]); delete old.criteria.flow_works; old.criteria.mock_calls_in_order = true; old.fingerprint = "000000000000";
+  fs.writeFileSync(f, [JSON.stringify(old), ...lines].join("\n") + "\n");
+' "$TMP/p/guide-work/blind-tests.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" check --final > "$TMP/out.txt" 2>&1); then
+  pass "an older run judged by criteria since renamed stays in the file as history"
+else
+  fail "check refuses the history of an earlier version:"; cat "$TMP/out.txt"
+fi
+
 expect_check_fails "a blind run judged by the criteria of an older version" \
   'edit_blind "delete runs[0].criteria.flow_works; runs[0].criteria.mock_calls_in_order = true"'
 expect_check_fails "a blind run whose transcript is missing" \

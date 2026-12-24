@@ -5,14 +5,18 @@
 //
 //   node guide.mjs items                 the items, their home file and when each applies
 //   node guide.mjs facts                 what the API definition states: guide-work/spec-facts.md
-//   node guide.mjs quotes                check every quote and every piece of evidence the records name
+//   node guide.mjs quotes                check every quote and every piece of evidence the records name, and
+//                                        correct the line a spec or docs quote is on
+//   node guide.mjs change <file>...      apply files of changes to existing records (one JSON object per line)
 //   node guide.mjs write                 give new records their ids and write src/guide/
 //   node guide.mjs sample [--percent N]  pick records for the second pass: guide-work/sample.jsonl
 //   node guide.mjs review                apply guide-work/review.jsonl to the records
 //   node guide.mjs check [--draft] [--final] [--plugin <dir>]   check the records, src/guide/ and the code folders;
-//                                        --final also requires the blind runs
+//                                        --final also requires the code review, the read for
+//                                        contradictions and the blind runs
 //   node guide.mjs assemble --plugin <dir>            add src/guide/ to a generated Context Plugin
 //   node guide.mjs codecheck             stamp guide-work/code-review.jsonl and list the records still to compare with the code
+//   node guide.mjs contradictions        what changed since the guide was last read against itself; stamp a new read
 //   node guide.mjs blind [<record id>...]             which blind runs are still needed, with their fingerprints
 //
 // Every command takes --input <project root>, the directory that contains src/ (default: the current directory).
@@ -671,7 +675,7 @@ function checkRecord(x, prj, api, errors) {
   if (r.variant !== null && r.variant !== undefined && !(oneLine(r.variant) || (Array.isArray(r.variant) && r.variant.length && r.variant.every(oneLine)))) errors.push(`${where}: "variant" is a variant's name from the item card, a list of names when several apply, or null when none fits`);
   checkScope(r.scope, where, api, errors);
   if (!oneLine(r.statement)) errors.push(`${where}: "statement" is one sentence on one line`); else if (r.statement.length > 600) errors.push(`${where}: "statement" is at most 600 characters; put detail in "fields"`);
-  if (r.fields !== undefined && (r.fields === null || typeof r.fields !== 'object' || Array.isArray(r.fields))) errors.push(`${where}: "fields" is an object`);
+  if (r.fields !== undefined && r.fields !== null && (typeof r.fields !== 'object' || Array.isArray(r.fields))) errors.push(`${where}: "fields" is an object, or null when the record has none`);
   if (!Array.isArray(r.sources) || r.sources.length === 0) errors.push(`${where}: "sources" names at least one source`); else r.sources.forEach((s) => checkSource(s, where, prj, api, errors));
   checkEvidence(r, where, errors);
   if (r.conflict !== null && r.conflict !== undefined && !oneLine(r.conflict)) errors.push(`${where}: "conflict" is null or one line`);
@@ -702,6 +706,7 @@ function checkRecipe(x, prj, api, errors) {
   if (typeof r.default !== 'boolean') p('"default" is true (built every time) or false (built on request)');
   if (!Array.isArray(r.inputs)) p('"inputs" is a list'); else r.inputs.forEach((n, k) => { if (!oneLine(n?.name) || !['user', 'fetched', 'config'].includes(n?.from)) p(`input ${k + 1} needs "name" and "from": user, fetched or config`); });
   if (!Array.isArray(r.permissions)) p('"permissions" is a list, empty when the API has none');
+  if (r.records !== undefined && !(Array.isArray(r.records) && r.records.every(oneLine))) p('"records" is a list of record ids: the records of the guide that govern the operations this recipe calls');
   if (!Array.isArray(r.steps) || r.steps.length === 0) p('"steps" is a list of at least one step');
   else r.steps.forEach((s, k) => {
     const at = `step ${k + 1}`;
@@ -740,6 +745,9 @@ function validate(prj, api, work, draft) {
   }
   const goals = live(work).filter((x) => x.r.item === '7.9');
   if (goals.length && !goals.some((x) => Array.isArray(x.r.fields?.not_served))) errors.push('item 7.9 needs one record with fields.not_served: the goals the API cannot serve, each with the nearest supported pattern (an empty list when you found none)');
+  for (const x of goals) for (const e of Array.isArray(x.r.fields?.not_served) ? x.r.fields.not_served : []) if (!(oneLine(e) || (e && typeof e === 'object' && oneLine(e.goal) && oneLine(e.instead)))) errors.push(`${x.at} (${x.r.id || 'new'}): an entry of fields.not_served is {"goal": what the user wants, "instead": the nearest thing the API supports}`);
+  const liveIds = new Set(live(work).map((x) => x.r.id).filter(Boolean));
+  for (const x of work.recipes) for (const id of Array.isArray(x.r.records) ? x.r.records : []) if (!liveIds.has(id)) errors.push(`${x.at}: "records" names ${JSON.stringify(id)}, which is not the id of a record`);
   const named = new Set(goals.map((x) => x.r.fields?.recipe).filter(Boolean));
   for (const n of named) if (!work.recipes.some((x) => x.id === n)) errors.push(`an item 7.9 record names recipe "${n}", which is not in guide-work/recipes/`);
   for (const x of work.recipes) if (!named.has(x.id)) errors.push(`${x.at}: no item 7.9 record names this recipe in fields.recipe, so no goal leads to it`);
@@ -791,6 +799,47 @@ function quoteProblems(prj, work) {
   return errors;
 }
 
+// The line a quote starts on in a spec or docs file, or null when it cannot be placed. With several places, the
+// one nearest to the line the source names now.
+function lineOfQuote(file, quote, old, cache) {
+  const key = `lines:${file}`;
+  if (!cache.has(key)) {
+    const starts = []; const parts = []; let at = 0;
+    readText(file).split('\n').forEach((l, k) => { const n = norm(l); if (!n) return; starts.push([at, k + 1]); parts.push(n); at += n.length + 1; });
+    cache.set(key, { hay: parts.join(' '), starts });
+  }
+  const { hay, starts } = cache.get(key);
+  const first = quote.split('...').map((q) => norm(q)).filter(Boolean)[0];
+  if (!first) return null;
+  const found = [];
+  for (let k = hay.indexOf(first); k >= 0; k = hay.indexOf(first, k + 1)) {
+    let lo = 0; let hi = starts.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid][0] <= k) lo = mid; else hi = mid - 1; }
+    found.push(starts[lo][1]);
+  }
+  if (found.length === 0) return null;
+  return Number.isInteger(old) ? found.reduce((best, n) => (Math.abs(n - old) < Math.abs(best - old) ? n : best)) : found[0];
+}
+
+function correctLines(prj, work) {
+  const cache = new Map(); let fixed = 0; const recipes = new Set();
+  const visit = (sources, onChange) => {
+    for (const s of Array.isArray(sources) ? sources : []) {
+      if (!s || !['spec', 'docs'].includes(s.kind) || typeof s.quote !== 'string' || typeof s.path !== 'string') continue;
+      const file = path.join(prj.src, s.path);
+      if (!isFile(file)) continue;
+      const n = lineOfQuote(file, s.quote, s.line, cache);
+      if (n !== null && s.line !== n) { s.line = n; fixed++; onChange(); }
+    }
+  };
+  let records = false;
+  for (const x of live(work)) visit(x.r.sources, () => { records = true; });
+  for (const x of work.recipes) visit(x.r.sources, () => recipes.add(x));
+  if (records) saveRecords(work);
+  for (const x of recipes) fs.writeFileSync(path.join(prj.work, 'recipes', `${x.id}.json`), `${JSON.stringify(x.r, null, 2)}\n`);
+  return fixed;
+}
+
 // ---------- ids ----------
 
 function assignIds(work) {
@@ -817,7 +866,7 @@ function renderFields(fields, pad = '  ') {
     const label = k.replace(/_/g, ' ');
     if (/(^|_)table$/.test(k) && v && Array.isArray(v.columns)) out.push(...(k === 'table' ? [] : [`${pad}- ${label.replace(/ table$/, '')}:`]), '', ...mdTable(v.columns, v.rows).map((l) => `${pad}${l}`), '');
     else if (/(^|_)example$/.test(k) && v && typeof v.code === 'string') out.push(`${pad}- ${label}:`, '', `${pad}  \`\`\`${v.lang || ''}`, ...v.code.replace(/\s+$/, '').split('\n').map((l) => `${pad}  ${l}`), `${pad}  \`\`\``, '');
-    else if (Array.isArray(v)) { out.push(`${pad}- ${label}:`); v.forEach((e) => out.push(`${pad}  - ${text(e)}`)); } else if (typeof v === 'object') { out.push(`${pad}- ${label}:`); for (const [a, b] of Object.entries(v)) out.push(`${pad}  - ${a.replace(/_/g, ' ')}: ${text(b)}`); } else out.push(`${pad}- ${label}: ${text(v)}`);
+    else if (Array.isArray(v)) { out.push(`${pad}- ${label}:`); v.forEach((e) => out.push(`${pad}  - ${e && typeof e === 'object' && oneLine(e.goal) && oneLine(e.instead) ? `${e.goal}: ${e.instead}` : text(e)}`)); } else if (typeof v === 'object') { out.push(`${pad}- ${label}:`); for (const [a, b] of Object.entries(v)) out.push(`${pad}  - ${a.replace(/_/g, ' ')}: ${text(b)}`); } else out.push(`${pad}- ${label}: ${text(v)}`);
   }
   return out;
 }
@@ -843,6 +892,18 @@ function itemSection(it, records, api, level = '##') {
   return [`${level} ${it.id} ${it.name}`, '', ...(variants.length ? [`Variant: ${variants.map((v) => `\`${v}\``).join(', ')}.`, ''] : []), ...records.flatMap((r) => recordLines(r, api)), ''];
 }
 
+// The file or files of one item: one file, or numbered parts when its records together are over the limit.
+function itemFiles(name, head, it, rs, api, warnings) {
+  const whole = [...head, ...itemSection(it, rs, api)].join('\n');
+  const over = (n, body) => { if (tokens(body) > LIMITS.file) warnings.push(`${n} is about ${tokens(body)} tokens, over the limit of ${LIMITS.file}, and holds one record. Shorten the record, or split the fact into two records.`); };
+  if (tokens(whole) <= LIMITS.file || rs.length < 2) { over(name, whole); return [[name, whole]]; }
+  const part = (k, n, group) => [...head, `Part ${k} of ${n} of item ${it.id}, split to keep each file short.`, '', ...itemSection(it, group, api)].join('\n');
+  const groups = []; let cur = [];
+  for (const r of rs) { if (cur.length && tokens(part(9, 9, [...cur, r])) > LIMITS.file) { groups.push(cur); cur = [r]; } else cur.push(r); }
+  groups.push(cur);
+  return groups.map((g, k) => { const n = name.replace(/\.md$/, `-${k + 1}.md`); const body = part(k + 1, groups.length, g); if (g.length === 1) over(n, body); return [n, body]; });
+}
+
 function recipeMarkdown(x, api, bare = false) {
   const r = x.r;
   const out = [`# ${r.title || r.goal}`, '', `**Goal:** ${sentence(r.goal)}`, '', `**When to use:** ${sentence(r.when)}`, '', `**Built:** ${r.default ? 'every time, as part of setup' : 'only when the user asks for it'}.`, ''];
@@ -861,6 +922,7 @@ function recipeMarkdown(x, api, bare = false) {
   });
   out.push('', `**Done when:** ${sentence(r.done)}`, '');
   if (r.rules?.length) out.push(`**Business rules that apply:** ${r.rules.map((i) => `\`${i}\``).join(', ')} (see \`business-rules/\`).`, '');
+  if (r.records?.length) out.push(`**Records of this guide that govern these operations:** ${r.records.map((i) => `\`${i}\``).join(', ')} (search this folder for the id).`, '');
   if (r.code && Object.keys(r.code).length) { out.push('## Code', ''); for (const [lang, files] of Object.entries(r.code)) out.push(`- ${LANGUAGES[lang] || lang}: ${[].concat(files).map((f) => `\`${f}\``).join(', ')}`); out.push(''); }
   if (!bare) out.push(`*(${[r.evidence, ...new Set(r.sources.map(sourceTag))].join('; ')})*`, '');
   return out.join('\n');
@@ -876,18 +938,16 @@ function renderGuide(prj, api, work, applies) {
     const items = ITEMS.filter((it) => it.home === home).map((it) => [it, core.filter((r) => r.item === it.id).sort((a, b) => natural(a.id, b.id))]).filter(([, rs]) => rs.length);
     if (items.length === 0) continue;
     const whole = [...header(title, intro), ...items.flatMap(([it, rs]) => itemSection(it, rs, api))].join('\n');
-    if (tokens(whole) <= LIMITS.file || items.length === 1) {
+    if (tokens(whole) <= LIMITS.file) {
       files[home] = whole; for (const [it] of items) where.set(it.id, home);
-      if (tokens(whole) > LIMITS.file) warnings.push(`${home} is about ${tokens(whole)} tokens, over the limit of ${LIMITS.file}, and holds one item. Move detail into fewer, shorter records, or into a recipe.`);
     } else {
       const base = home.replace(/\.md$/, ''); const list = [];
       for (const [it, rs] of items) {
-        const name = `${base}-${it.id}.md`;
-        files[name] = [...header(`${title}: ${it.name}`, intro), ...itemSection(it, rs, api)].join('\n');
-        where.set(it.id, name); list.push(`- \`${name}\`: ${it.id} ${it.name}`);
-        if (tokens(files[name]) > LIMITS.file) warnings.push(`${name} is about ${tokens(files[name])} tokens, over the limit of ${LIMITS.file}.`);
+        const parts = itemFiles(`${base}-${it.id}.md`, header(`${title}: ${it.name}`, intro), it, rs, api, warnings);
+        parts.forEach(([name, body], k) => { files[name] = body; list.push(`- \`${name}\`: ${it.id} ${it.name}${parts.length > 1 ? `, part ${k + 1} of ${parts.length}` : ''}`); });
+        where.set(it.id, parts.length > 1 ? home : parts[0][0]);
       }
-      files[home] = [...header(title, intro), 'This part is split by item, to keep each file short:', '', ...list, ''].join('\n');
+      files[home] = [...header(title, intro), 'This part is split, to keep each file short:', '', ...list, ''].join('\n');
     }
   }
   const hosts = [...new Set(recs.flatMap((r) => r.scope || []).filter((u) => String(u).startsWith('host:')).map((u) => u.slice(5)))].sort(natural);
@@ -952,7 +1012,8 @@ function cmdQuotes(prj) {
   const { errors } = validate(prj, api, work, true);
   const all = [...errors, ...quoteProblems(prj, work)];
   if (all.length) { all.forEach((e) => console.error(`error: ${e}`)); process.exit(1); }
-  console.log(`OK: ${plural(live(work).length, 'record')} and ${plural(work.recipes.length, 'recipe')}; every quote is in its file.`);
+  const fixed = correctLines(prj, work);
+  console.log(`OK: ${plural(live(work).length, 'record')} and ${plural(work.recipes.length, 'recipe')}; every quote is in its file.${fixed ? ` ${plural(fixed, 'line number')} of spec and docs sources corrected to where the quote is now.` : ''}`);
 }
 
 // ---------- the second pass ----------
@@ -977,18 +1038,20 @@ function cmdReview(prj) {
   const work = loadWork(prj); const errors = [];
   const verdicts = jsonLines(path.join(prj.work, 'review.jsonl'), errors);
   if (verdicts.length === 0) die('guide-work/review.jsonl holds no verdict.');
-  const tally = { confirmed: 0, corrected: 0, rejected: 0 };
+  const tally = { confirmed: 0, corrected: 0, rejected: 0 }; let content = 0; const perFile = new Map();
+  const count = (x, wrong) => { const t = perFile.get(x.file) || { all: 0, wrong: 0 }; t.all++; if (wrong) t.wrong++; perFile.set(x.file, t); };
   for (const v of verdicts) {
     const x = work.records.find((y) => y.r.id === v.r.id);
     if (!x) { errors.push(`${v.at}: no record has id ${v.r.id}`); continue; }
     if (!(v.r.verdict in tally) || !oneLine(v.r.reason)) { errors.push(`${v.at}: needs "verdict" (confirmed, corrected or rejected) and "reason"`); continue; }
-    if (v.r.verdict === 'corrected') { if (!v.r.corrected || typeof v.r.corrected !== 'object') { errors.push(`${v.at}: a corrected verdict needs "corrected", the fields to replace`); continue; } x.r = { ...x.r, ...v.r.corrected, id: x.r.id }; }
+    if (v.r.verdict === 'corrected') { if (!v.r.corrected || typeof v.r.corrected !== 'object') { errors.push(`${v.at}: a corrected verdict needs "corrected", the fields to replace`); continue; } const inContent = Object.keys(v.r.corrected).some((k) => !['sources', 'conflict', 'evidence'].includes(k)); if (inContent) content++; count(x, inContent); x.r = { ...x.r, ...v.r.corrected, id: x.r.id }; } else count(x, v.r.verdict === 'rejected');
     if (v.r.verdict === 'rejected') x.r = { id: x.r.id, removed: `second pass: ${v.r.reason}` };
     tally[v.r.verdict]++;
   }
   if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Nothing was changed.'); }
   saveRecords(work);
-  console.log(`second pass: ${tally.confirmed} confirmed, ${tally.corrected} corrected, ${tally.rejected} rejected. Run "quotes" and "write" again.`);
+  console.log(`second pass: ${tally.confirmed} confirmed, ${tally.corrected} corrected (${content} in what the record states, ${tally.corrected - content} in its sources only), ${tally.rejected} rejected. Run "quotes" and "write" again.`);
+  for (const [file, t] of perFile) if (t.wrong * 4 > t.all) console.log(`${path.basename(file)}: ${t.wrong} of ${t.all} sampled records were rejected or wrong in what they state, more than a quarter. Check every record of this file the same way.`);
 }
 
 // ---------- the code folders ----------
@@ -1039,9 +1102,13 @@ function blindStatus(prj, api, work, rendered) {
   const runs = jsonLines(path.join(prj.work, 'blind-tests.jsonl'), errors);
   const langs = rendered.langs.length ? rendered.langs : [null];
   const byId = new Map(rendered.core.map((r) => [r.id, r]));
+  const counts = new Map();
+  for (const x of runs) if (x.r?.kind === 'recipe') counts.set(`${x.r.recipe}|${x.r.language ?? null}`, x);
   for (const x of runs) {
     const r = x.r; const p = (msg) => errors.push(`blind-tests.jsonl line ${x.line + 1}: ${msg}`);
     if (!['recipe', 'question'].includes(r.kind)) { p('"kind" is recipe or question'); continue; }
+    // An older run of a recipe is history: it may be of a recipe that is gone, or judged by criteria since renamed.
+    if (r.kind === 'recipe' && counts.get(`${r.recipe}|${r.language ?? null}`) !== x) continue;
     if (!isDate(r.date)) p('needs "date" as YYYY-MM-DD');
     if (!oneLine(r.agent)) p('needs "agent", the agent and model that ran it');
     if (!['pass', 'fail'].includes(r.verdict)) p('"verdict" is pass or fail');
@@ -1063,7 +1130,7 @@ function blindStatus(prj, api, work, rendered) {
     } else {
       if (!oneLine(r.question)) p('needs "question", as it was asked');
       if (!oneLine(r.answer)) p('needs "answer", what the agent answered, in one line');
-      if (!byId.has(r.record)) p(`"record" ${JSON.stringify(r.record)} is not the id of a record`);
+      if (!oneLine(r.record)) p('needs "record", the id of the record the question is about'); // a record since removed is history
     }
   }
   const rows = [];
@@ -1116,37 +1183,57 @@ function inGuideCode(prj, p) {
   return !!m && (isFile(path.join(prj.out, 'code', m[1], m[2])) || isDir(path.join(prj.out, 'code', m[1], m[2])));
 }
 
-function codeReviewStatus(prj, rendered, stamp) {
+// The records the code is compared with: those of the items code applies, and any record that governs an
+// operation a recipe calls.
+function codeRecords(work, rendered) {
+  const ops = new Set(work.recipes.flatMap((x) => (x.r.steps || []).map((st) => st.operation).filter(Boolean)));
+  return rendered.core.filter((r) => CODE_ITEMS.has(r.item) || r.scope.some((u) => ops.has(u)));
+}
+
+function codeReviewStatus(prj, work, rendered, stamp) {
   const errors = []; const needed = [];
   const file = path.join(prj.work, 'code-review.jsonl');
   const rows = jsonLines(file, errors);
   const byId = new Map(rendered.core.map((r) => [r.id, r]));
-  const print = (r, lang, where) => hash(recordFingerprint(r) + (where && isFile(path.join(prj.out, 'code', lang, where)) ? readText(path.join(prj.out, 'code', lang, where)).replace(/\r\n/g, '\n') : ''));
-  let stamped = 0;
+  const recipes = new Map(work.recipes.map((x) => [x.id, x]));
+  // A line that names a file is stale when that file changes. A no_code line names none, so it is stale when a
+  // code file is added or removed.
+  const code = (lang, where) => (where ? readText(path.join(prj.out, 'code', lang, where)).replace(/\r\n/g, '\n') : `files:${codeFiles(prj, lang).map((c) => c.name).sort().join('|')}`);
+  const subject = (v) => (v.recipe !== undefined ? JSON.stringify(recipes.get(v.recipe).r.steps[v.step - 1]) : recordFingerprint(byId.get(v.record)));
+  const print = (v) => hash(subject(v) + code(v.language, v.verdict === 'no_code' ? null : v.where));
+  const keyOf = (v) => (v.recipe !== undefined ? `recipe:${v.recipe}#${v.step}|${v.language}` : `${v.record}|${v.language}`);
+  let stamped = 0; const good = [];
   for (const x of rows) {
     const v = x.r; const p = (msg) => errors.push(`code-review.jsonl line ${x.line + 1}: ${msg}`);
-    const rec = byId.get(v.record);
-    if (!rec) { p(`"record" ${JSON.stringify(v.record)} is not the id of a record`); continue; }
+    if (v.recipe !== undefined) {
+      const rec = recipes.get(v.recipe);
+      if (!rec) continue; // a recipe since removed is history
+      if (!Number.isInteger(v.step) || v.step < 1 || v.step > rec.r.steps.length) { p(`"step" is the number of a step of recipe ${v.recipe}, 1 to ${rec.r.steps.length}`); continue; }
+    } else if (!byId.has(v.record)) continue; // a record since removed is history
     if (!rendered.langs.includes(v.language)) { p(`"language" is a language with a code folder: ${rendered.langs.join(', ') || 'none yet'}`); continue; }
     if (!CODE_VERDICTS.includes(v.verdict)) { p(`"verdict" is one of ${CODE_VERDICTS.join(', ')}`); continue; }
-    if (v.verdict !== 'no_code' && !(typeof v.where === 'string' && !v.where.includes('..') && isFile(path.join(prj.out, 'code', v.language, v.where)))) { p('needs "where", the code file that applies or contradicts the record, relative to src/guide/code/<language>/'); continue; }
-    if (v.verdict !== 'applied' && !oneLine(v.note)) p('needs "note", one line: why no code has to apply the record, or how the code contradicts it');
+    if (v.verdict !== 'no_code' && !(typeof v.where === 'string' && !v.where.includes('..') && isFile(path.join(prj.out, 'code', v.language, v.where)))) { p('needs "where", the code file that applies or contradicts it, relative to src/guide/code/<language>/'); continue; }
+    if (v.verdict !== 'applied' && !oneLine(v.note)) p('needs "note", one line: why no code has to apply it, or how the code contradicts it');
     if (!oneLine(v.reviewer)) p('needs "reviewer", who compared them');
     if (!isDate(v.date)) p('needs "date" as YYYY-MM-DD');
-    if (stamp && !v.fingerprint) { v.fingerprint = print(rec, v.language, v.verdict === 'no_code' ? null : v.where); stamped++; }
+    if (stamp && !v.fingerprint) { v.fingerprint = print(v); stamped++; }
+    good.push(v);
   }
   if (stamp && stamped && errors.length === 0) fs.writeFileSync(file, `${rows.map((x) => JSON.stringify(x.r)).join('\n')}\n`);
   const last = new Map();
-  for (const x of rows) if (byId.has(x.r.record)) last.set(`${x.r.record}|${x.r.language}`, x.r);
+  for (const v of good) last.set(keyOf(v), v);
   let reviewed = 0;
-  for (const lang of rendered.langs) for (const r of rendered.core) {
-    if (!CODE_ITEMS.has(r.item)) continue;
-    const v = last.get(`${r.id}|${lang}`);
+  const judge = (label, key) => {
+    const v = last.get(key);
     const state = !v ? 'not compared with the code yet'
       : !v.fingerprint ? 'not stamped yet: run "guide.mjs codecheck"'
-        : v.fingerprint !== print(r, lang, v.verdict === 'no_code' ? null : v.where) ? 'stale: the record or the file changed after it was compared'
+        : v.fingerprint !== print(v) ? (v.verdict === 'no_code' ? 'stale: it was "no_code", and it or the list of code files changed since' : 'stale: it or the file changed after it was compared')
           : v.verdict === 'contradicted' ? `the code contradicts it (${v.where}): ${v.note}` : null;
-    if (state) needed.push(`${r.id} (${LANGUAGES[lang] || lang}): ${state}`); else reviewed++;
+    if (state) needed.push(`${label}: ${state}`); else reviewed++;
+  };
+  for (const lang of rendered.langs) {
+    for (const r of codeRecords(work, rendered)) judge(`${r.id} (${LANGUAGES[lang] || lang})`, `${r.id}|${lang}`);
+    for (const x of work.recipes) if ([].concat(x.r.code?.[lang] || []).length) x.r.steps.forEach((_, k) => judge(`recipe ${x.id} step ${k + 1} (${LANGUAGES[lang] || lang})`, `recipe:${x.id}#${k + 1}|${lang}`));
   }
   return { errors, needed, stamped, reviewed };
 }
@@ -1155,12 +1242,98 @@ function cmdCodecheck(prj) {
   const api = loadApi(prj); const work = loadWork(prj);
   const { errors, applies } = validate(prj, api, work, true);
   if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Fix the records first; "check" lists everything.'); }
-  const st = codeReviewStatus(prj, renderGuide(prj, api, work, applies), true);
+  const st = codeReviewStatus(prj, work, renderGuide(prj, api, work, applies), true);
   st.errors.forEach((e) => console.error(`error: ${e}`));
   if (st.stamped) console.log(`${plural(st.stamped, 'line')} stamped.`);
   st.needed.forEach((n) => console.log(`needed: ${n}`));
   if (st.errors.length || st.needed.length) { console.log(`${st.reviewed} compared, ${st.needed.length} still needed.`); process.exit(1); }
-  console.log(`OK: ${plural(st.reviewed, 'record')} compared with the code, none contradicted.`);
+  console.log(`OK: ${st.reviewed} records and recipe steps compared with the code, none contradicted.`);
+}
+
+// ---------- the guide against itself ----------
+
+// guide-work/contradictions.jsonl holds two kinds of line. A read: {"read": true, "reader", "date"}, which
+// "contradictions" stamps with what the guide said then. A pair that cannot both be followed: {"a", "b", "what",
+// "resolved"}, where a and b are record ids, "recipe:<id>" or "rule:<id>" (a business rule).
+function contradictionStatus(prj, api, work, stamp) {
+  const errors = []; const needed = [];
+  const file = path.join(prj.work, 'contradictions.jsonl');
+  const rows = jsonLines(file, errors);
+  const now = new Map();
+  for (const x of live(work)) if (x.r.id) now.set(x.r.id, hash(recordFingerprint(x.r) + JSON.stringify(x.r.scope)).slice(0, 8));
+  for (const x of work.recipes) now.set(`recipe:${x.id}`, recipeFingerprint(prj, api, x, null).slice(0, 8));
+  let stamped = 0; let lastRead = null; let open = 0; let pairs = 0;
+  for (const x of rows) {
+    const v = x.r; const p = (msg) => errors.push(`contradictions.jsonl line ${x.line + 1}: ${msg}`);
+    if (v.read !== undefined) {
+      if (v.read !== true) { p('a read line has "read": true'); continue; }
+      if (!oneLine(v.reader)) p('needs "reader", who read the guide against itself');
+      if (!isDate(v.date)) p('needs "date" as YYYY-MM-DD');
+      if (stamp && !v.seen) { v.seen = Object.fromEntries(now); stamped++; }
+      if (v.seen) lastRead = v;
+    } else {
+      if (!oneLine(v.a) || !oneLine(v.b)) { p('a pair needs "a" and "b": record ids, "recipe:<id>" or "rule:<id>"'); continue; }
+      if (!oneLine(v.what)) p('needs "what", one line: what cannot both be followed');
+      if (!(v.resolved === null || oneLine(v.resolved))) p('"resolved" is null, or one line: what was changed so that both can be followed');
+      pairs++;
+      if (!oneLine(v.resolved)) { open++; needed.push(`${v.a} and ${v.b} cannot both be followed: ${v.what}`); }
+    }
+  }
+  if (stamp && stamped && errors.length === 0) fs.writeFileSync(file, `${rows.map((x) => JSON.stringify(x.r)).join('\n')}\n`);
+  const changed = lastRead ? [...now].filter(([id, fp]) => lastRead.seen[id] !== fp).map(([id]) => id) : [...now.keys()];
+  if (!lastRead) needed.push('the guide has not been read against itself yet');
+  else if (changed.length) needed.push(`${plural(changed.length, 'record or recipe')} changed since the guide was last read against itself: ${changed.slice(0, 40).join(', ')}${changed.length > 40 ? ', ...' : ''}`);
+  return { errors, needed, stamped, changed, first: !lastRead, pairs, open };
+}
+
+function cmdContradictions(prj) {
+  const api = loadApi(prj); const work = loadWork(prj);
+  const { errors } = validate(prj, api, work, true);
+  if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Fix the records first; "check" lists everything.'); }
+  const st = contradictionStatus(prj, api, work, true);
+  st.errors.forEach((e) => console.error(`error: ${e}`));
+  if (st.stamped) console.log(`${plural(st.stamped, 'read')} stamped with the guide as it is now.`);
+  st.needed.forEach((n) => console.log(`needed: ${n}`));
+  if (st.errors.length || st.needed.length) process.exit(1);
+  console.log(`OK: the guide was read against itself as it is now; ${plural(st.pairs, 'contradiction')} found, all resolved.`);
+}
+
+// ---------- changes to existing records ----------
+
+// A changes file holds one JSON object per line: {"id", "set": {field: new value, whole}} or {"id", "remove": reason}.
+// Several agents can each write one, and "change" applies them together or not at all.
+function cmdChange(prj, opts) {
+  const files = opts._.slice(1);
+  if (files.length === 0) die('usage: node guide.mjs change <changes.jsonl> [<more.jsonl> ...]');
+  const api = loadApi(prj); const work = loadWork(prj); const errors = [...work.errors];
+  const byId = new Map(work.records.filter((x) => x.r.id).map((x) => [x.r.id, x]));
+  const touched = new Map(); const todo = [];
+  for (const f of files) {
+    if (!isFile(path.resolve(f))) { errors.push(`${f} does not exist`); continue; }
+    for (const row of jsonLines(path.resolve(f), errors)) {
+      const c = row.r; const x = byId.get(c.id);
+      if (!x) { errors.push(`${row.at}: no record has id ${JSON.stringify(c.id)}. A new record is a new line in a file under guide-work/records/, without an id.`); continue; }
+      if (x.r.removed !== undefined) { errors.push(`${row.at}: ${c.id} was removed`); continue; }
+      const set = c.set && typeof c.set === 'object' && !Array.isArray(c.set) && Object.keys(c.set).length ? c.set : null;
+      if (!!set === oneLine(c.remove)) { errors.push(`${row.at}: a change has "id" and either "set" (the fields to replace, each given whole) or "remove" (the reason, one line)`); continue; }
+      const keys = set ? Object.keys(set) : ['*'];
+      if (keys.some((k) => ['id', 'item', 'removed'].includes(k))) { errors.push(`${row.at}: "id", "item" and "removed" cannot be set. To move a fact to another item, remove the record and write a new one.`); continue; }
+      for (const k of keys) {
+        const clash = [...touched].find(([t]) => t.startsWith(`${c.id}|`) && (k === '*' || t === `${c.id}|*` || t === `${c.id}|${k}`));
+        if (clash) errors.push(`${row.at}: ${c.id} ${k === '*' ? 'is removed' : `"${k}" is changed`} here and ${clash[0].endsWith('|*') ? 'removed' : 'changed'} at ${clash[1]}. Decide between the two changes.`);
+        touched.set(`${c.id}|${k}`, row.at);
+      }
+      todo.push([x, c, set]);
+    }
+  }
+  if (errors.length === 0) {
+    for (const [x, c, set] of todo) x.r = set ? { ...x.r, ...set } : { id: x.r.id, removed: c.remove };
+    errors.push(...validate(prj, api, work, true).errors);
+  }
+  if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Nothing was changed.'); }
+  saveRecords(work);
+  const removed = todo.filter(([, , set]) => !set).length;
+  console.log(`${plural(todo.length - removed, 'record')} changed and ${removed} removed, from ${plural(files.length, 'file')}. Run "quotes" and "write" again.`);
 }
 
 // ---------- check ----------
@@ -1186,9 +1359,12 @@ function cmdCheck(prj, opts) {
     for (const x of work.recipes) for (const [lang, list] of Object.entries(x.r.code || {})) for (const f of [].concat(list)) if (!isFile(path.join(prj.out, 'code', lang, f))) errors.push(`${x.at}: code file ${lang}/${f} does not exist under src/guide/code/`);
   }
   if (rendered) {
-    const cr = codeReviewStatus(prj, rendered, false);
+    const cr = codeReviewStatus(prj, work, rendered, false);
     errors.push(...cr.errors);
-    if (opts.final) errors.push(...cr.needed.map((n) => `code review needed: ${n}`)); else if (cr.needed.length) warnings.push(`${plural(cr.needed.length, 'record')} still to compare with the code before the guide is finished (node guide.mjs codecheck).`);
+    if (opts.final) errors.push(...cr.needed.map((n) => `code review needed: ${n}`)); else if (cr.needed.length) warnings.push(`${plural(cr.needed.length, 'record or recipe step')} still to compare with the code before the guide is finished (node guide.mjs codecheck).`);
+    const ct = contradictionStatus(prj, api, work, false);
+    errors.push(...ct.errors);
+    if (opts.final) errors.push(...ct.needed.map((n) => `contradiction check needed: ${n}`)); else if (ct.needed.length) warnings.push(`the guide is still to be read against itself before it is finished, or a contradiction is open (node guide.mjs contradictions).`);
     const st = blindStatus(prj, api, work, rendered);
     errors.push(...st.errors);
     if (opts.final) errors.push(...st.needed.map((n) => `blind run needed: ${n}`)); else if (st.needed.length) warnings.push(`${plural(st.needed.length, 'blind run')} still needed before the guide is finished (node guide.mjs blind).`);
@@ -1299,10 +1475,10 @@ function cmdItems() {
 const opts = parseArgs(process.argv.slice(2));
 const command = opts._[0];
 if (command === 'items') cmdItems();
-else if (['facts', 'quotes', 'write', 'sample', 'review', 'check', 'assemble', 'blind', 'codecheck'].includes(command)) {
+else if (['facts', 'quotes', 'change', 'write', 'sample', 'review', 'check', 'assemble', 'blind', 'codecheck', 'contradictions'].includes(command)) {
   const prj = project(opts.input);
-  ({ facts: cmdFacts, quotes: cmdQuotes, write: cmdWrite, sample: cmdSample, review: cmdReview, check: cmdCheck, assemble: cmdAssemble, blind: cmdBlind, codecheck: cmdCodecheck })[command](prj, opts);
+  ({ facts: cmdFacts, quotes: cmdQuotes, write: cmdWrite, sample: cmdSample, review: cmdReview, check: cmdCheck, assemble: cmdAssemble, blind: cmdBlind, codecheck: cmdCodecheck, contradictions: cmdContradictions, change: cmdChange })[command](prj, opts);
 } else {
-  console.error('usage: node guide.mjs <items | facts | quotes | write | sample | review | check | codecheck | assemble | blind> [--input <project root>] [--plugin <dir>] [--draft] [--final] [--percent N]');
+  console.error('usage: node guide.mjs <items | facts | quotes | change | write | sample | review | check | codecheck | contradictions | assemble | blind> [--input <project root>] [--plugin <dir>] [--draft] [--final] [--percent N]');
   process.exit(command ? 1 : 0);
 }

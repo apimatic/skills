@@ -60,6 +60,7 @@
   "code": {
     "typescript": [
       "templates/client.ts",
+      "templates/subscriptions.ts",
       "tests/start-a-subscription.test.ts"
     ]
   },
@@ -68,7 +69,7 @@
     {
       "kind": "docs",
       "path": "content/guides/subscriptions.md",
-      "line": null,
+      "line": 7,
       "quote": "To start a subscription, create the customer, then create the subscription with the customer's id and a plan id."
     }
   ]

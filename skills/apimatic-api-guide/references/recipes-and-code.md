@@ -19,7 +19,8 @@ A recipe takes one user goal from nothing to a result someone can observe. It na
 - Every call says how to tell it worked and what to do when it is refused or its result is unknown.
 - A step outside the API (a redirect, a webhook that arrives, an owner's action in the dashboard) is an `action` step, so the order is complete.
 - Mark a call `"mock": false` when the mock server cannot show it: a call that sends values of its own, a step that depends on what an earlier call changed, or the provider doing something on its own. For most create and update calls that is the case.
-- List in `rules` the ids of the business rules of every operation the recipe calls, when `src/rules/` exists. Do not copy their text.
+- List in `rules` the ids of the business rules of every operation the recipe calls, when `src/rules/` exists, and in `records` the ids of the guide's records whose `scope` names one of those operations. Do not copy their text.
+- List in `permissions` what the recipe's calls need and also what its scripts and background jobs read.
 - Do not say where the app's files go or in what order to build the app.
 
 ## Code
@@ -50,23 +51,26 @@ A file that fails a check is fixed or removed before `assemble`.
 
 ### The code against the records
 
-Type-checks and tests show that the code runs. They do not show that it does what the guide says: a template can fall back to a default the records forbid, or skip a case a record names. So the code is compared with the records, by an agent that wrote neither (a fresh subagent; you yourself only when you cannot start one, and then say so in the report).
+Type-checks and tests show that the code runs. They do not show that it does what the guide says, and a test can assert the fault. So the code, tests included, is compared with the records by an agent that wrote neither (a fresh subagent; you yourself only when you cannot start one, and then say so in the report). Give the reviewer the records, the recipes, the code and this section. Do not tell it what you expect it to find.
 
-For each language with code, the reviewer takes every record of the items the code should apply (stages 3, 6 and 7, and item 11.1), reads the code, and writes one line per record to `guide-work/code-review.jsonl`:
+For each language with code, the reviewer writes lines to `guide-work/code-review.jsonl`: one for every record the code should apply (the records of stages 3, 6 and 7 and of item 11.1, and any record whose `scope` names an operation a recipe calls), and one for every step of every recipe that has code. `guide.mjs codecheck` lists them. The examples are from this skill's example project:
 
 ```json
-{"record": "3.2.1", "language": "typescript", "verdict": "applied", "where": "templates/client.ts", "line": 4, "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
-{"record": "3.1.1", "language": "typescript", "verdict": "no_code", "note": "who creates the key and where; nothing for code to apply", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
-{"record": "7.7.6", "language": "typescript", "verdict": "contradicted", "where": "templates/webhook.ts", "note": "one-time items are skipped when the event has a subscription id", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
+{"record": "6.5.1", "language": "typescript", "verdict": "applied", "where": "templates/subscriptions.ts", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
+{"record": "6.1.1", "language": "typescript", "verdict": "no_code", "note": "no code file handles an amount", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
+{"record": "7.2.1", "language": "typescript", "verdict": "contradicted", "where": "templates/subscriptions.ts", "note": "the signature is computed over the parsed body, and the record says the raw body", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
+{"recipe": "01-start-a-subscription", "step": 4, "language": "typescript", "verdict": "applied", "where": "templates/subscriptions.ts", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
 ```
 
-- `applied`: the file named in `where` does what the record says. Give the line when one line shows it.
-- `no_code`: nothing in the code has to apply it, and `note` says why. A record the code should apply and does not is `contradicted`, not `no_code`.
-- `contradicted`: the code does something else, or leaves out what the record requires. Fix the code, or the record if the code is right and a source supports it, and write a new line.
+- `applied`: the file named in `where` does everything the record or the step says. A `note` may say how.
+- `no_code`: no code file has to apply it, and `note` says why: the record is about something a person or the provider does, or about a feature no code file claims to have. A recipe step is `no_code` only when a person does it outside the app.
+- `contradicted`: the code does something else, does only part of it, or leaves out what a recipe step promises. Fix the code, or the record if the code is right and a source supports it, and write a new line.
 
-The reviewer also follows each recipe through the code beyond its last step: what happens when the result is taken back, when two kinds of item come together, when an event arrives that the SDK cannot read. A case the records do not cover is a missing record, and goes back to Step 5.
+The reviewer also follows each recipe through the code past its last step: what the code does when the result is later undone, when the input holds more than the recipe's plain case, and when something arrives that it cannot read. A case no record covers is a missing record, and goes back to Step 5.
 
-`guide.mjs codecheck` stamps each new line with a fingerprint of the record and the file, and lists what is still needed. A line is stale once its record or its file changes, and the comparison is made again. `check --final` refuses the guide while a record is not compared, is stale or is contradicted.
+`guide.mjs codecheck` stamps each new line with a fingerprint and lists what is still needed. A line that names a file is stale once the record, the step or that file changes. A `no_code` line names no file, so it is stale once a code file is added or removed; in the last round the reviewer reads every `no_code` line again against the code as it then is. `check --final` refuses the guide while a record or a step is not compared, is stale or is contradicted.
+
+A fix can bring a new fault, so the comparison takes two or three rounds: after each round of fixes the reviewer compares the changed files again and looks for what the fixes broke. The sandbox run of Step 7 was of the code before the fixes. After the last fix, run every recipe whose code changed in the sandbox again, with the cases the reviewer named.
 
 ### Tests against the mock server
 

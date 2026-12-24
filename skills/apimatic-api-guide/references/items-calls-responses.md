@@ -52,7 +52,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always.
 - **Variants:** *Body:* a problem-details object; a provider envelope with a code and field errors; plain text; errors inside a 200 body. *Identity:* the status only; a machine-readable code; a code with field errors.
-- **Must state:** the body shape and the SDK error type that carries it; a table of code, meaning, what the app does and what to tell the user (what to tell the user is a `pattern` when no source gives it); the errors met during setup, such as a missing account setting; which errors may be retried; the request id to log; what the app does when the credential is revoked, which is never to grant access.
+- **Must state:** the body shape and the SDK error type that carries it; a table of code, meaning, what the app does and what to tell the user (what to tell the user is a `pattern` when no source gives it); the errors any call can return, and the errors met during setup, such as a missing account setting (an error that one operation returns for a rule of its own is a business rule); which errors may be retried; the request id to log; what the app does when the credential is revoked, which is never to grant access.
 - **Sources:** spec, sdk, docs or web, live.
 - **Done when:** every code in the table has a source. Handling code stays in the error-handling skill of each language.
 
@@ -84,6 +84,6 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** two callers can change one resource, events can arrive out of order, or the app runs more than one instance.
 - **Variants:** none known; version checks that answer 409 or 412; provider locks that refuse a second change in progress; an update that replaces a whole list, so two writers overwrite each other; events delivered twice or out of order; reads that lag behind writes; scheduled jobs run by several instances.
-- **Must state:** the operations that can conflict and the status returned; the pattern for each (re-read and retry, newest timestamp wins, lease a job); which jobs are safe on several instances.
+- **Must state:** the operations that can conflict and the status returned; the pattern for each (re-read and retry, newest timestamp wins, lease a job); which jobs are safe on several instances; what keeps a user from doing the same one-time or paid action twice (a second purchase of the same thing, a second sign-up), and what happens to a session that is still open when the first one completes.
 - **Sources:** docs, live, authored.
 - **Done when:** every scheduled job in a script or template says whether two copies may run.

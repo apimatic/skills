@@ -38,6 +38,6 @@
 
 ## Code
 
-- TypeScript: `templates/client.ts`, `tests/start-a-subscription.test.ts`
+- TypeScript: `templates/client.ts`, `templates/subscriptions.ts`, `tests/start-a-subscription.test.ts`
 
 *(stated; docs `content/guides/subscriptions.md`)*

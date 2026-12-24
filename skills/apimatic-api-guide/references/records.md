@@ -31,13 +31,13 @@ One JSON object per line in `guide-work/records/<any name>.jsonl`. One record st
 | `variant` | The variant's name, in the words of the item card; a list of names when several apply at once; `null` when the card has none or none fits |
 | `scope` | `["api"]` for a fact about the whole API; names of operations, as `guide-work/spec-facts.md` lists them, when it holds for those only; `["host:<name>"]` for a fact about one host, which goes to `adapters/<name>.md` |
 | `statement` | The fact as one sentence on one line, at most 600 characters, written for an agent that will act on it |
-| `fields` | Optional. The keys the item card lists under "Must state". A value is text, a number, a list, or an object. A key named `table` or ending in `_table` holds `{"columns": [...], "rows": [[...]]}`; a key named `example` or ending in `_example` holds `{"lang": "ts", "code": "..."}` |
+| `fields` | Optional: leave it out, or give `null`, when the record has none. The keys the item card lists under "Must state". A value is text, a number, a list, or an object. A key named `table` or ending in `_table` holds `{"columns": [...], "rows": [[...]]}`; a key named `example` or ending in `_example` holds `{"lang": "ts", "code": "..."}` |
 | `evidence` | `stated` (a spec, docs, web or sdk source says it), `observed` (a sandbox call showed it), `both`, `authored` (the provider answered), or `pattern` (a practice of this guide) |
 | `sources` | One or more sources; see below. Give every source that states the fact |
 | `conflict` | `null`, or one line when two sources disagree: which ones, and which the record follows |
 | `removed` | Only on a removed record, which keeps just `id` and this: why it was removed |
 
-A fact about one operation that the API enforces (a refusal, a side effect, a computed value) is a business rule, not a record: it belongs to the `apimatic-business-rules` skill. A record with operations in `scope` is for a convention of the guide that only those operations follow, such as which writes take an idempotency key.
+A fact about one operation that the API enforces (a refusal, a side effect, a computed value) is a business rule, not a record, when the project's definition or docs state it: it belongs to the `apimatic-business-rules` skill. A record with operations in `scope` is for a convention of the guide that only those operations follow, such as which writes take an idempotency key, or for a rule that only the provider's site states (`sources.md`, *Rules only the provider's site states*).
 
 ### Sources
 
@@ -85,10 +85,11 @@ One JSON file per goal in `guide-work/recipes/<nn>-<goal>.json`, lower case with
 | `permissions` | The scopes or key permissions the recipe needs; `[]` when the API has none |
 | `steps` | In order. A step has `operation` (a name from the definition) or `action` (something outside the API), and always `does` and `check`. A call also has `on_failure` and `mock`: `true` when the mock server can show the step, `false` when only a sandbox can. `inputs` maps each input to where it comes from: `step <n>: <value>`, `user: ...`, `fetched: ...`, `config: ...` or `fixed: ...` |
 | `rules` | Ids of the business rules its operations carry, when `src/rules/` exists |
+| `records` | Optional. Ids of the guide's records whose `scope` names one of its operations |
 | `code` | Per language, the code files under `src/guide/code/<language>/` that implement it |
 | `evidence`, `sources` | As on a record. A recipe that was run in the sandbox has a `live` source |
 
-Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such record names a recipe that exists. One more item 7.9 record carries `fields.not_served`: the goals the API cannot serve.
+Every recipe is named by one item 7.9 record, in `fields.recipe`, and every such record names a recipe that exists. One more item 7.9 record carries `fields.not_served`, the goals the API cannot serve: a list of `{"goal": what the user wants, "instead": the nearest thing the API supports}`, empty when you found none.
 
 ## What `write` makes
 

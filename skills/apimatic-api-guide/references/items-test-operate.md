@@ -22,7 +22,7 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 
 - **Applies when:** always.
 - **Variants:** unit tests with a faked transport, as the testing skill of each language teaches; tests against the APIMatic mock server, for calls it can show; fixtures from examples the provider publishes; fixtures recorded from real sandbox responses and deliveries; sandbox tests that are skipped without credentials.
-- **Must state:** each test file and what it proves; the command that runs them; where each fixture came from (a published example or a real delivery).
+- **Must state:** each test file and what it proves; the command that runs them; where each fixture came from (a published example or a real delivery); which steps the mock server can show, or that it can show none, so that every test uses a faked transport.
 - **Sources:** sdk, live, authored.
 - **Done when:** the tests pass with no credentials.
 

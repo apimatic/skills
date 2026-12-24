@@ -12,11 +12,12 @@ Variant: `a key change only`.
 
 Variant: `one table of variables`.
 
-- The app reads two variables, and one address is registered at the provider. *(authored; provider, 2026-12-24; `9.2.1`)*
+- The app reads three variables, and one address is registered at the provider. *(authored; provider, 2026-12-24; `9.2.1`)*
 
   | Variable | Secret | Differs per environment |
   |---|---|---|
   | EXAMPLE_BILLING_API_KEY | yes | yes |
+  | EXAMPLE_BILLING_WEBHOOK_SECRET | yes | yes |
   | EXAMPLE_BILLING_ENV | no | yes |
 
   - addresses:

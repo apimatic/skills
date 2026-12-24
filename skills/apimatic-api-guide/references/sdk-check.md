@@ -9,13 +9,13 @@ Write the checks as small scripts under `guide-work/`, in the SDK's language. Th
 1. **Build the SDK** the plugin bundles, as its getting-started skill says.
 2. **Webhooks.** Pass the example of every webhook in the definition through the SDK's event parser. Each example must be recognised as its own event and as no other. `guide.mjs facts` warns when the field that names the event allows other events' names: the SDK then compares only the shape of the payload, and one event passes as another.
 3. **Environments.** The SDK must have a setting that selects each environment of item 3.2. `facts` warns when the definition lists several servers and gives no environments.
-4. **Responses.** Start the mock server (`recipes-and-code.md`) and call each read operation through the SDK. An answer the SDK cannot decode means a schema and its own example disagree.
+4. **Examples.** Decode the example of every response and every request body of the definition with the SDK's model for it. The SDK map (`sdk-map.md` in the plugin's SDK folder) names the model of each operation. No server is needed: read the examples from the definition, or from the stub files `apimatic mock generate` writes, one per operation (a stub wraps each date as `{"$dateTime": ...}`; unwrap it first). An example the SDK cannot decode means a schema and its own example disagree.
 
 ## With a sandbox credential: real responses
 
-1. **Read sweep.** Call every read operation once through the SDK: the list operations first, then each operation that takes an id, with ids the lists returned, for a few objects each. Guard the transport so that it refuses any method but GET and any host but the sandbox. For each call keep the operation, the status and, when the SDK cannot decode the answer, the path of each field and the type it got. Never keep values. Save the result to `guide-work/live/read-sweep.json`.
+1. **Read sweep.** Ask for a key that holds every read permission; a narrower key leaves operations unchecked. Call every read operation once through the SDK: the list operations first, then each operation that takes an id, with ids the lists returned, for a few objects each. Guard the transport so that it refuses any method but GET and any host but the sandbox. For each call keep the operation, the path as the definition writes it, the status and, when the SDK cannot decode the answer, the path of each field and the type it got. Never keep values, and never keep an error's message or a called address: both hold ids. Save the result to `guide-work/live/read-sweep.json`.
 2. **Past events.** When the API can list past events, notifications or deliveries, pass every one through the SDK's event parser and count, per event type, how many are recognised. Simulated events are not enough: they can pass where real ones fail.
-3. Note which operations could not be called because the account holds no object of that kind. The report names them.
+3. Note which operations could not be checked, and why, in three lists: the key lacks the permission (401 or 403), the sandbox does not offer the operation, the account holds no object of that kind. The report names them, and the first list is a request to the user for a wider key.
 
 A response or an event the SDK cannot read is a fault of the definition.
 

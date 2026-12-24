@@ -14,15 +14,15 @@ Read `records.md` first. This stage holds most of the code: recipes, webhook han
 
 - **Applies when:** the API sends webhooks.
 - **Variants:** *Verification:* an HMAC over the raw body with a shared secret; a signature checked with a public key; a token on the delivery; a client certificate; an address allowlist only; none, so the handler fetches the object by id before trusting it. *Registration:* in the dashboard; by API; both.
-- **Must state:** the header name, the algorithm, the exact string that is signed and the time tolerance; whether the SDK ships a verifier or a template supplies one; that the handler needs the raw body, and where that puts the route in the middleware order; the response the provider expects and its time limit; who registers the destination and how; where the secret is stored; what the handler answers when verification fails; how a delivery reaches a local server while the app is built (a tunnel); and that a verified event of a type the app handles, which the SDK cannot read, is stored and reported, never answered 2xx and dropped.
+- **Must state:** the header name, the algorithm, the exact string that is signed and the time tolerance; whether a repeated delivery is signed again with a new time (if it is not, a short tolerance refuses every retry); whether the SDK ships a verifier or a template supplies one; that the handler needs the raw body, and where that puts the route in the middleware order; the response the provider expects and its time limit; who registers the destination and how; where the secret is stored; what the handler answers when verification fails; how a delivery reaches a local server while the app is built (a tunnel); and that a verified event of a type the app handles, which the SDK cannot read, is stored and reported, never answered 2xx and dropped, with the status the handler answers once it is stored.
 - **Sources:** spec (the webhooks block), sdk, docs or web, live (a simulated delivery).
-- **Done when:** a test accepts a captured real delivery and rejects an altered one, and a test shows that an event the SDK cannot read is kept.
+- **Done when:** a test accepts a captured real delivery and rejects an altered one, and a test shows that an event the SDK cannot read is kept. With a sandbox credential: one real delivery was answered with an error, and its retry was accepted.
 
 ## 7.3 Event types, ordering and retries
 
 - **Applies when:** the API sends webhooks or event streams.
 - **Variants:** delivered at least once, or at most once; ordered or unordered; the full object in the payload, or an id to fetch; one destination receives every event of the account, or events are filtered per destination.
-- **Must state:** a table of event, when it is sent, its SDK payload model and what the app does; which events a destination should subscribe to for each recipe; the key to drop duplicates on; the field that orders events; the retry schedule per environment, and what happens after the last try; how to replay an event; how to tell the events of another app on the same account.
+- **Must state:** a table of event, when it is sent, its SDK payload model and what the app does; which events a destination should subscribe to for each recipe; the key to drop duplicates on; the field that orders events; the retry schedule per environment, and what happens after the last try; how to replay an event; whether the operation that lists past events returns every delivered event (with a sandbox credential, compare the events a destination received with that list; a list that leaves events out cannot be the way to find missed ones); how to tell the events of another app on the same account.
 - **Sources:** spec, sdk, docs or web, live.
 - **Done when:** every event a recipe relies on is in the table, and the handler test delivers one event twice and two events out of order. What the API does on its own after an operation is a business rule.
 
@@ -46,7 +46,7 @@ Read `records.md` first. This stage holds most of the code: recipes, webhook han
 
 - **Applies when:** the app keeps anything about the provider's entities.
 - **Variants:** store nothing; store ids and links to the app's users only; a copy built from events, used for decisions; a full copy kept in sync; the provider's metadata fields for the app's own attributes.
-- **Must state:** the source of truth per entity; the fields the app may keep; one wrong and one right example; how a local copy stays current, and the job that reconciles it with the provider when one is needed (what it compares and how often); how a customer at the provider is linked to the app's user, and what must not decide that link; data the app must not store; where attributes the provider has no field for are kept.
+- **Must state:** the source of truth per entity; the fields the app may keep; one wrong and one right example; how a local copy stays current, and the job that reconciles it with the provider when one is needed (what it compares and how often); how a customer at the provider is linked to the app's user, and what must not decide that link; data the app must not keep at all (card data, secrets, personal data it has no use for); where attributes the provider has no field for are kept.
 - **Sources:** authored, docs.
 - **Done when:** no template table repeats a value the provider owns, beyond the fields the records list.
 

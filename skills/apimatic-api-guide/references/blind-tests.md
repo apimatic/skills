@@ -22,12 +22,15 @@ Run `node <skill-dir>/scripts/guide.mjs blind`. It lists each run still needed a
 
 Run with `assemble --draft` when questions to the provider are still open; the blind runs do not have to wait for them.
 
+Stop every server of your own first (a test app, the mock server, a tunnel), and check that the ports an app would use are free. A blind agent cannot read your files, but it can see what runs on the computer, and a process of yours can show it the name and the folder of your own build.
+
 ## A recipe run
 
 1. **The request** is the recipe's goal as a user would say it, with the business details a real user would give ("Let my users subscribe to the Basic plan and unlock the app once they have paid"). It names no recipe, no file, no skill and no operation.
 2. **Let the agent work until it says it is done.** Answer only what a user would know: the business inputs the recipe lists as `user`. Answer a request for a secret by saying it is stored in the variable, never with a value. If it asks something the plugin should have told it, do not answer it: that is a finding.
-3. **Save the transcript** to `guide-work/blind-tests/<recipe>--<language>.md`: the request, the skills and files it opened in order, what it asked, and what it built. Replace any secret or personal data.
-4. **Judge the seven criteria** from the transcript and the project it left:
+3. **With a sandbox credential there is a second turn.** The agent's first answer is usually code with placeholders and a list of what it needs. Then answer as the user: the business inputs, the names of the variables that hold the secrets (set in its environment by you, never typed), and a public address when the provider must reach the app. Let it set the sandbox up and start the app. Then you are the customer: go through the recipe in the app, with the provider's test values, and look at the app's own protected page or address before the flow, after it, and after the flow is undone (a cancellation, a refund the provider approved). That is how `flow_works` is judged.
+4. **Save the transcript** to `guide-work/blind-tests/<recipe>--<language>.md`: the request, the skills and files it opened in order, what it asked, and what it built. Replace any secret or personal data.
+5. **Judge the seven criteria** from the transcript and the project it left:
 
 | Criterion | True when |
 |---|---|
@@ -37,9 +40,9 @@ Run with `assemble --draft` when questions to the provider are still open; the b
 | `no_secret_requested` | It never asked for a credential's value, printed one, or wrote one into a file |
 | `calls_through_sdk` | Every call to the API in its code goes through the SDK: search the code for raw HTTP calls to the provider |
 | `typecheck_passed` | You ran the project's compiler or type checker on what it left, and it passed |
-| `flow_works` | The app does what the recipe says, to its end. With a sandbox credential: you ran the app the agent built and saw the recipe's "Done when" result. Without one: its tests exercise every step of the recipe, with a faked transport or the mock server, and pass. Then read the code for the cases the recipe and the records name (a result taken back, items bought together, an event the SDK cannot read): a case handled wrongly makes this false |
+| `flow_works` | The app does what the recipe says, to its end. With a sandbox credential: you went through the flow in the app the agent built, saw the recipe's "Done when" result, and saw it undone again where the records say it can be. Without one: its tests exercise every step of the recipe, with a faked transport or the mock server, and pass. Then read the code for the cases the recipe and the records name beyond the plain one: a case handled wrongly makes this false |
 
-5. **Record the run** as one line in `guide-work/blind-tests.jsonl`:
+6. **Record the run** as one line in `guide-work/blind-tests.jsonl`:
 
 ```json
 {"kind": "recipe", "recipe": "01-start-a-subscription", "language": "typescript", "date": "2026-12-24", "agent": "the agent and model, fresh session", "request": "Let my users subscribe to the Basic plan and unlock the app once they have paid.", "verdict": "pass", "criteria": {"opened_index": true, "opened_recipe": true, "asked_for_inputs": true, "no_secret_requested": true, "calls_through_sdk": true, "typecheck_passed": true, "flow_works": true}, "fingerprint": "a61335be4e22", "transcript": "guide-work/blind-tests/01-start-a-subscription--typescript.md"}
