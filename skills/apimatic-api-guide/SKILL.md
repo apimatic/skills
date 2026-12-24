@@ -170,7 +170,7 @@ Follow `references/blind-tests.md`. Run `node <skill-dir>/scripts/guide.mjs blin
 
 ### Step 13: Report
 
-Tell the user, briefly:
+Tell the user:
 
 - how many items apply, which do not and why (not in the plugin), and which are unknown; how many records, recipes and adapters; which languages have code;
 - the evidence: how many records of each kind, and which recipes ran in the sandbox;
@@ -181,7 +181,7 @@ Tell the user, briefly:
 - what was not tested: without a sandbox credential nothing was observed; web pages were read on the dates given;
 - conflicts between sources, fixes made to the definition and faults left (`guide-work/spec-fixes.md`), rules kept as records because only the provider's site states them, and sandbox objects left behind;
 - the open questions for the provider, all together;
-- next: publish the plugin (the `apimatic-portal` skill); keep `guide-work/` for the next run.
+- next: publish the plugin (`apimatic-portal` skill); keep `guide-work/` for the next run.
 
 ## When the definition is wrong
 
