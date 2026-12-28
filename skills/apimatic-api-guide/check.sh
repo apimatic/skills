@@ -777,6 +777,11 @@ else
   fail "assemble does not build the plugin:"; cat "$TMP/out.txt"
 fi
 
+if grep -qF 'Write every call with the SDK this plugin bundles' "$TMP/plugin/api-guide/index.md" && grep -F '| API guide |' "$TMP/plugin/skills/example-billing-index/SKILL.md" | grep -qF "code in the answer uses this plugin's SDK"; then
+  pass "the index and the index skill say that code uses the bundled SDK"
+else
+  fail "nothing an agent reads first says that code uses the bundled SDK"
+fi
 if grep -qF '| API guide |' "$TMP/plugin/skills/example-billing-index/SKILL.md" && grep -qF 'Integration, Business rules, API guide.' "$TMP/plugin/skills/example-billing-index/SKILL.md"; then
   pass "assemble adds the API guide row and names it in the index skill's description"
 else

@@ -3,6 +3,7 @@
 30 facts about Example Billing beyond its request and response contracts, 1 recipe and 1 host adapter.
 
 - Open the file of the stage the work is in, not the whole folder.
+- Write every call with the SDK this plugin bundles, also in an example or in the answer to a question, never with the provider's own client library or raw HTTP. Its names are in the SDK map: do not write them from memory. When the project already uses another client, say so and ask before mixing the two.
 - A rule about one operation is in `business-rules/`, and the contract of each operation is in the SDK map. This folder does not repeat them.
 - Each line ends with its evidence (`stated` by a source, `observed` in a sandbox call, `both`, `authored` by the provider, or `pattern`, a practice this guide recommends that the provider does not state), its sources and its id.
 

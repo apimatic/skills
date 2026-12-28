@@ -58,7 +58,7 @@ Recipes do not exercise every part of the guide, so a fresh agent with the plugi
 
 - Ask about records in at least five different parts of the guide (`access.md`, `responses.md` and so on), or in every part when it has fewer than five. `guide.mjs blind` says which parts still need one.
 - Word the question as a user would; do not quote the record.
-- The answer passes when it states what the record states, and the agent took it from the plugin. An answer from the agent's own memory that happens to be right is a fail: the transcript must show the file it read.
+- The answer passes when it states what the record states, and the agent took it from the plugin. An answer from the agent's own memory that happens to be right is a fail: the transcript must show the file it read. Code in the answer counts too: when it calls the provider with another client than the plugin's SDK, in a project that has none, the answer fails.
 - `guide.mjs blind <record id>...` prints the fingerprint of each record.
 
 ```json

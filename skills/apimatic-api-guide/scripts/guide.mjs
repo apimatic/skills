@@ -1007,6 +1007,7 @@ function renderGuide(prj, api, work, applies) {
   files['index.md'] = [`# ${api.title}: API guide`, '',
     `${plural(core.length, 'fact')} about ${api.title} beyond its request and response contracts, ${plural(work.recipes.length, 'recipe')}${hosts.length ? ` and ${plural(hosts.length, 'host adapter')}` : ''}.`, '',
     '- Open the file of the stage the work is in, not the whole folder.',
+    '- Write every call with the SDK this plugin bundles, also in an example or in the answer to a question, never with the provider\'s own client library or raw HTTP. Its names are in the SDK map: do not write them from memory. When the project already uses another client, say so and ask before mixing the two.',
     '- A rule about one operation is in `business-rules/`, and the contract of each operation is in the SDK map. This folder does not repeat them.',
     '- Each line ends with its evidence (`stated` by a source, `observed` in a sandbox call, `both`, `authored` by the provider, or `pattern`, a practice this guide recommends that the provider does not state), its sources and its id.', '',
     ...mdTable(['ID', 'Item', 'Variant', 'File', 'Records', 'Evidence'], rows), '',
@@ -1577,7 +1578,7 @@ function cmdAssemble(prj, opts) {
   if (index) {
     const file = path.join(skills, index, 'SKILL.md');
     const lines = readText(file).split('\n');
-    const row = `| API guide | How ${api.title} behaves beyond its contracts, and what to build with it: credentials and environments, paging, errors and limits, webhooks, recipes, testing, going live and operating. | \`api-guide/index.md\` at the plugin root (the directory holding \`skills/\`), the index of the folder. Open the file of the stage the work is in${made.length ? `; for code, the guide skill of the project's language: ${made.map((n) => `\`${n}\``).join(', ')}` : ''}. |`;
+    const row = `| API guide | How ${api.title} behaves beyond its contracts, and what to build with it: credentials and environments, paging, errors and limits, webhooks, recipes, testing, going live and operating. Also for a question about it: code in the answer uses this plugin's SDK. | \`api-guide/index.md\` at the plugin root (the directory holding \`skills/\`), the index of the folder. Open the file of the stage the work is in${made.length ? `; for code, the guide skill of the project's language: ${made.map((n) => `\`${n}\``).join(', ')}` : ''}. |`;
     const at = lines.findIndex((l) => l.startsWith('| API guide |'));
     if (at >= 0) lines[at] = row; else { let last = -1; lines.forEach((l, k) => { if (/^\|.*\|\s*$/.test(l)) last = k; }); if (last < 0) die(`${rel(plug, file)} has no table to add the API guide row to.`); lines.splice(last + 1, 0, row); }
     const d = lines.findIndex((l) => l.startsWith('description:'));
