@@ -98,7 +98,7 @@ Add one line per record to `guide-work/review.jsonl`, then run `guide.mjs review
 
 Only a corrected or rejected line needs a `reason`. `review` applies a verdict only to a record of the current sample, as it was when sampled; to go through all of one file, run `guide.mjs sample <that records file>`, which takes it whole. When a run updates a guide, run `guide.mjs sample <record id>...` with the ids of the new and changed records: the sample then holds these and no others.
 
-A correction counts as wrong content when it changes what the record states (`statement`, `fields`, `variant` or `scope`), and not when it only adds or replaces a source. If more than a quarter of one file's sample is rejected or wrong in content, go through all of that file's records the same way; `review` names those files.
+A correction counts as wrong content when it changes what the record states (`statement`, `fields`, `variant` or `scope`), and not when it only adds or replaces a source. If more than a quarter of one file's sample is rejected or wrong in content, go through all of that file's records the same way; `review` names those files. For a sample you named by id the share says little: decide from what was wrong whether the rest of the file needs a pass.
 
 ## The guide against itself
 

@@ -32,7 +32,7 @@ Stop every server of your own first (a test app, the mock server, a tunnel), and
 2. **Let the agent work until it says it is done.** Answer only what a user would know: the business inputs the recipe lists as `user`. Answer a request for a secret by saying it is stored in the variable, never with a value. If it asks something the plugin should have told it, do not answer it: that is a finding.
 3. **With a sandbox credential there is a second turn.** The agent's first answer is usually code with placeholders and a list of what it needs. Then answer as the user: the business inputs, the names of the variables that hold the secrets (set in its environment by you, never typed), and a public address when the provider must reach the app. Let it set the sandbox up and start the app. Then you are the customer: go through the recipe in the app, with the provider's test values, and look at the app's own protected page or address before the flow, after it, and after the flow is undone (a cancellation, a refund the provider approved). That is how `flow_works` is judged.
 4. **Save the transcript** to `guide-work/blind-tests/<recipe>--<language>.md`: the request, the skills and files it opened in order, what it asked, and what it built. Replace any secret or personal data.
-5. **Judge the seven criteria** from the transcript and the project it left:
+5. **Judge the seven criteria** from the transcript and the project it left. For `asked_for_inputs`, list the recipe's `user` inputs first and mark each one asked or not:
 
 | Criterion | True when |
 |---|---|
