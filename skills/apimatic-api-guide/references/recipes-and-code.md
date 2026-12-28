@@ -53,7 +53,7 @@ A file that fails a check is fixed or removed before `assemble`.
 
 Type-checks and tests show that the code runs. They do not show that it does what the guide says, and a test can assert the fault. So the code, tests included, is compared with the records by an agent that wrote neither (a fresh subagent; you yourself only when you cannot start one, and then say so in the report). Give the reviewer the records, the recipes, the code and this section. Do not tell it what you expect it to find, and do not let it open `guide-work/code-review.jsonl`, which holds what earlier reviewers found: it writes its lines to a file of its own, and you append them.
 
-For each language with code, the reviewer writes lines to `guide-work/code-review.jsonl`: one for every record the code should apply (the records of stages 3, 6 and 7, and any record whose `scope` names an operation a recipe calls), and one for every step of every recipe that has code. `guide.mjs codecheck` lists them. The examples are from this skill's example project:
+For each language with code, the reviewer writes lines to `guide-work/code-review.jsonl`: one for every record the code should apply (the records of stages 3, 6 and 7 and of items 11.2 and 12.6, and any record whose `scope` names an operation a recipe calls), and one for every step of every recipe that has code. `guide.mjs codecheck` lists them. The examples are from this skill's example project:
 
 ```json
 {"record": "6.5.1", "language": "typescript", "verdict": "applied", "where": "templates/subscriptions.ts", "listed": "5d1c0a7e", "reviewer": "a subagent that wrote neither", "date": "2026-12-24"}
@@ -64,7 +64,7 @@ For each language with code, the reviewer writes lines to `guide-work/code-revie
 
 - `applied`: the file named in `where` does everything the record or the step says. A `note` may say how.
 - `no_code`: no code file has to apply it, and `note` says why: the record is about something a person or the provider does, about a feature no code file claims to have, about a route or page that the app and not these files provides, or it is a plain fact about an operation that asks nothing of the code. A value the code passes on for the provider to refuse is `no_code` when the provider refuses it with an error the code handles, and `contradicted` when it would fail later without one. A recipe step is `no_code` only when a person does it outside the app.
-- `contradicted`: the code does something else, does only part of it, or leaves out what a recipe step promises. Fix the code, or the record if the code is right and a source supports it, and write a new line.
+- `contradicted`: the code does something else, does only part of it, or leaves out what a recipe step promises. An input the guide tells the agent to ask the user for (item 11.2) is `contradicted` when no recipe step, script or template has a place for the answer. Fix the code, or the record if the code is right and a source supports it, and write a new line.
 
 The reviewer also follows each recipe through the code past its last step: what the code does when the result is later undone, when the input holds more than the recipe's plain case, and when something arrives that it cannot read. A case no record covers is a missing record, and goes back to Step 5.
 

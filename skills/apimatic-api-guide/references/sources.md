@@ -52,7 +52,7 @@ With no sandbox credential, write no `live` source. The report then says which f
 
 - Collect every `unknown` item and every fact no source settles in `guide-work/questions.md`, each with the item id and why it matters.
 - Ask the user once who answers for the provider, and put the questions to that person together.
-- An answer becomes a record with `evidence` `authored` and a source naming the author, the date and the question.
+- An answer becomes a record with `evidence` `authored` and a source naming the author, the date, the question and, in `answer`, what the author said. The record states no more than the answer: an answer about one case is not widened to others.
 - Do not answer on the provider's behalf. An unanswered question stays `unknown`, and the report lists it.
 
 ## pattern
@@ -73,7 +73,10 @@ The business rules are written from `src/spec/` and `src/content/` alone. A rule
 
 - When the rule is about a flow one of the items describes, it is a record of that item: 7.4 for a rule about the provider's UI, 7.7 for one about access, 6.7 for one about two changes at once.
 - Any other rule of a single call is a record of item 13.1, which is not an item of the taxonomy but the place for these rules. It is published in `operation-rules.md` and is not repeated in a guide skill. Never use item 11.4 for it: every guide skill repeats that item.
-- An error code for a condition the business rules already have is such a record too, of item 13.1, with the rule's id in `fields.rule` and the code in `fields.code`: the business rule cannot cite the page that names the code.
+- An error code for a condition the business rules already have is such a record too, of item 13.1, with the rule's id in `fields.rule` (a list when the code fits several) and the code in `fields.code`: the business rule cannot cite the page that names the code. The page of a single code is a source like any other page.
+- Not a record: a bound the definition's schema already states (a maximum, a pattern), with or without a code.
+- How far to go: write these records for the operations the recipes and the scripts call. For the other operations one record of item 6.3 that links the provider's error reference is enough; a full copy of that page is a large part of the guide and serves few agents.
+- A refusal that only the sandbox shows, which neither the definition nor the site states, is a record of item 13.1 with a `live` source.
 
 Name the record in `records` of every recipe that calls one of its operations, so an agent that follows the recipe meets it, and the code review compares the code with it.
 
@@ -92,6 +95,8 @@ Add one line per record to `guide-work/review.jsonl`, then run `guide.mjs review
 ```json
 {"id": "6.2.1", "verdict": "corrected", "reason": "The page says 100 at most, not 200.", "corrected": {"fields": {"default_page_size": 50, "max_page_size": 100}}}
 ```
+
+Only a corrected or rejected line needs a `reason`. `review` applies a verdict only to a record of the current sample, as it was when sampled; to go through all of one file, run `guide.mjs sample <that records file>`, which takes it whole.
 
 A correction counts as wrong content when it changes what the record states (`statement`, `fields`, `variant` or `scope`), and not when it only adds or replaces a source. If more than a quarter of one file's sample is rejected or wrong in content, go through all of that file's records the same way; `review` names those files.
 

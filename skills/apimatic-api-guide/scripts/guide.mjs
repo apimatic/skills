@@ -5,11 +5,12 @@
 //
 //   node guide.mjs items                 the items, their home file and when each applies
 //   node guide.mjs facts                 what the API definition states: guide-work/spec-facts.md
-//   node guide.mjs quotes                check every quote and every piece of evidence the records name, and
-//                                        correct the line a spec or docs quote is on
-//   node guide.mjs change <file>...      apply files of changes to existing records (one JSON object per line)
+//   node guide.mjs quotes [--check]      check every quote and every piece of evidence the records name, and
+//                                        correct the line a spec or docs quote is on (--check changes no file)
+//   node guide.mjs sample [--percent N] [<records file>...]   pick records for the second pass: guide-work/sample.jsonl;
+//                                        a named records file is taken whole
+//   node guide.mjs change <file>...      apply files of changes to existing records: set fields, remove, or move to another item
 //   node guide.mjs write                 give new records their ids and write src/guide/
-//   node guide.mjs sample [--percent N]  pick records for the second pass: guide-work/sample.jsonl
 //   node guide.mjs review                apply guide-work/review.jsonl to the records
 //   node guide.mjs check [--draft] [--final] [--plugin <dir>]   check the records, src/guide/ and the code folders;
 //                                        --final also requires the code review, the read for
@@ -144,6 +145,7 @@ function parseArgs(argv) {
     else if (a === '--percent') opts.percent = Number(argv[++k]);
     else if (a === '--draft') opts.draft = true;
     else if (a === '--final') opts.final = true;
+    else if (a === '--check') opts.check = true;
     else if (a.startsWith('-')) die(`unknown option ${a}`);
     else opts._.push(a);
   }
@@ -556,19 +558,24 @@ function cmdFacts(prj) {
 
     out.push('### Webhooks and callbacks (items 7.2, 7.3)', '');
     const hooks = Object.keys(doc.webhooks || doc['x-webhooks'] || {});
-    const withDefaults = [];
-    for (const o of ops.filter((x) => ['PATCH', 'PUT'].includes(x.method))) {
-      const names = new Set();
-      const walk = (node, seen, depth) => {
-        const n = deref(doc, node); if (!n || typeof n !== 'object' || seen.has(n) || depth > 6) return; seen.add(n);
-        for (const [k, prop] of Object.entries(n.properties || {})) { const d = deref(doc, prop); if (d && typeof d === 'object') { if (d.default !== undefined) names.add(k); walk(d, seen, depth + 1); } }
-        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of n[key] || []) walk(sub, seen, depth + 1);
-        if (n.items) walk(n.items, seen, depth + 1);
+    // The fields of a request body that declare a default, as paths (trial_period.requires_payment_method).
+    const defaultsOf = (o) => {
+      const found = new Set();
+      const walk = (node, above, at, depth) => {
+        const n = deref(doc, node); if (!n || typeof n !== 'object' || above.has(n) || depth > 12 || found.size >= 200) return;
+        const here = new Set(above).add(n);
+        for (const [k, prop] of Object.entries(n.properties || {})) { const d = deref(doc, prop); if (d && typeof d === 'object') { const name = at ? `${at}.${k}` : k; if (d.default !== undefined) found.add(name); walk(d, here, name, depth + 1); } }
+        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of n[key] || []) walk(sub, here, at, depth + 1);
+        if (n.items) walk(n.items, here, `${at}[]`, depth + 1);
       };
-      for (const c of Object.values(deref(doc, o.op.requestBody)?.content || {})) walk(c?.schema, new Set(), 0);
-      if (names.size) withDefaults.push(`\`${o.name}\` (${[...names].slice(0, 8).join(', ')}${names.size > 8 ? ', ...' : ''})`);
-    }
-    if (withDefaults.length) out.push(`- **Check the SDK:** ${plural(withDefaults.length, 'update operation')} (PATCH or PUT) ${withDefaults.length === 1 ? 'declares' : 'declare'} a default for a field of the request body: ${withDefaults.slice(0, 40).join(', ')}${withDefaults.length > 40 ? ', ...' : ''}. An SDK may send a declared default for a field the caller leaves out, so an update of one field would change the others (\`references/sdk-check.md\`).`);
+      for (const c of Object.values(deref(doc, o.op.requestBody)?.content || {})) walk(c?.schema, new Set(), '', 0);
+      return [...found];
+    };
+    const listDefaults = (list) => list.slice(0, 40).map(([o, names]) => `\`${o.name}\` (${names.slice(0, 12).join(', ')}${names.length > 12 ? `, and ${names.length - 12} more` : ''})`).join(', ') + (list.length > 40 ? ', ...' : '');
+    const updates = ops.filter((x) => ['PATCH', 'PUT'].includes(x.method)).map((o) => [o, defaultsOf(o)]).filter(([, names]) => names.length);
+    if (updates.length) out.push(`- **Check the SDK:** ${plural(updates.length, 'update operation')} (PATCH or PUT) ${updates.length === 1 ? 'declares' : 'declare'} a default for a field of the request body: ${listDefaults(updates)}. An SDK may send a declared default for a field the caller leaves out, so an update of one field would change the others, or be refused (\`references/sdk-check.md\`).`);
+    const actions = ops.filter((x) => x.method === 'POST' && /\{[^}]+\}/.test(x.route)).map((o) => [o, defaultsOf(o)]).filter(([, names]) => names.length);
+    if (actions.length) out.push(`- **Check the SDK:** ${plural(actions.length, 'POST operation')} on an existing object ${actions.length === 1 ? 'declares' : 'declare'} a default for a field of the request body: ${listDefaults(actions)}. For an action (pause, cancel, resume) a default the SDK sends can make the provider refuse the call; for an operation that creates something under the object it is expected (\`references/sdk-check.md\`).`);
     const callbacks = ops.filter((o) => o.op.callbacks).length;
     const hookMap = doc.webhooks || doc['x-webhooks'] || {};
     const sameName = hooks.filter((h) => {
@@ -657,6 +664,7 @@ function checkSource(s, where, prj, api, errors) {
     if (!oneLine(s.author)) p('an authored source needs "author"');
     if (!isDate(s.date)) p('an authored source needs "date" as YYYY-MM-DD');
     if (!oneLine(s.question)) p('an authored source needs "question", what the author was asked');
+    if (s.answer !== undefined && !oneLine(s.answer)) p('"answer" of an authored source is one line: what the author said');
   } else if (s.kind === 'pattern') {
     if (!oneLine(s.reason)) p('a pattern source needs "reason", one line: why the guide recommends this although no source states it');
   } else if (s.kind === 'sdk') {
@@ -1034,7 +1042,7 @@ function cmdQuotes(prj) {
   const { errors } = validate(prj, api, work, true);
   const all = [...errors, ...quoteProblems(prj, work)];
   if (all.length) { all.forEach((e) => console.error(`error: ${e}`)); process.exit(1); }
-  const fixed = correctLines(prj, work);
+  const fixed = opts.check ? 0 : correctLines(prj, work);
   console.log(`OK: ${plural(live(work).length, 'record')} and ${plural(work.recipes.length, 'recipe')}; every quote is in its file.${fixed ? ` ${plural(fixed, 'line number')} of spec and docs sources corrected to where the quote is now.` : ''}`);
 }
 
@@ -1052,7 +1060,12 @@ function cmdSample(prj, opts) {
     for (let n = 0; n < k && pool.length; n++) picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
   }
   if (picked.length === 0) die('no record has an id yet. Run "write" first.');
-  fs.writeFileSync(path.join(prj.work, 'sample.jsonl'), `${picked.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  // Each line carries the record's fingerprint, so "review" can tell a verdict on the record as it was sampled.
+  const whole = (opts._.slice(1).map((f) => path.basename(f)));
+  for (const [file, rows] of byFile) if (whole.includes(path.basename(file))) for (const r of rows) if (!picked.includes(r)) picked.push(r);
+  const unknown = whole.filter((f) => ![...byFile.keys()].some((k) => path.basename(k) === f));
+  if (unknown.length) die(`no records file is named ${unknown.join(', ')}. Name a file of guide-work/records/ to sample all of it.`);
+  fs.writeFileSync(path.join(prj.work, 'sample.jsonl'), `${picked.map((r) => JSON.stringify({ ...r, sampled: hash(JSON.stringify(r)) })).join('\n')}\n`);
   console.log(`guide-work/sample.jsonl: ${plural(picked.length, 'record')} (at least five of each records file) to check against their sources. Write one verdict per record to guide-work/review.jsonl.`);
 }
 
@@ -1064,10 +1077,18 @@ function cmdReview(prj) {
   const count = (x, wrong) => { const t = perFile.get(x.file) || { all: 0, wrong: 0 }; t.all++; if (wrong) t.wrong++; perFile.set(x.file, t); };
   const fresh = verdicts.filter((v) => v.r.applied !== true);
   if (fresh.length === 0) die('Every verdict in guide-work/review.jsonl was applied before. Add the new verdicts to it.');
+  // A verdict counts for a record of the sample, as it was when it was sampled. A line of an earlier pass, or of a
+  // file written before verdicts were marked as applied, is of neither, and is refused before anything changes.
+  const sampled = new Map(jsonLines(path.join(prj.work, 'sample.jsonl'), errors).map((x) => [x.r.id, x.r.sampled]));
+  const seenIds = new Set();
   for (const v of fresh) {
     const x = work.records.find((y) => y.r.id === v.r.id);
     if (!x) { errors.push(`${v.at}: no record has id ${v.r.id}`); continue; }
-    if (!(v.r.verdict in tally) || !oneLine(v.r.reason)) { errors.push(`${v.at}: needs "verdict" (confirmed, corrected or rejected) and "reason"`); continue; }
+    if (!(v.r.verdict in tally) || (v.r.verdict !== 'confirmed' && !oneLine(v.r.reason))) { errors.push(`${v.at}: needs "verdict" (confirmed, corrected or rejected), and "reason" unless it is confirmed`); continue; }
+    if (seenIds.has(v.r.id)) { errors.push(`${v.at}: a second verdict for ${v.r.id} that was not applied yet. Keep one.`); continue; }
+    seenIds.add(v.r.id);
+    if (!sampled.has(v.r.id)) { errors.push(`${v.at}: ${v.r.id} is not in guide-work/sample.jsonl, so this verdict is of an earlier pass. Move the lines of earlier passes to guide-work/runs/<date>/, or mark them with "applied": true if they were applied.`); continue; }
+    if (sampled.get(v.r.id) && sampled.get(v.r.id) !== hash(JSON.stringify(x.r))) { errors.push(`${v.at}: ${v.r.id} changed after it was sampled, so the verdict is of an older text. Run "sample" again for it and check it once more.`); continue; }
     if (v.r.verdict === 'corrected') { if (!v.r.corrected || typeof v.r.corrected !== 'object') { errors.push(`${v.at}: a corrected verdict needs "corrected", the fields to replace`); continue; } const inContent = Object.keys(v.r.corrected).some((k) => !['sources', 'conflict', 'evidence'].includes(k)); if (inContent) content++; count(x, inContent); x.r = { ...x.r, ...v.r.corrected, id: x.r.id }; } else count(x, v.r.verdict === 'rejected');
     if (v.r.verdict === 'rejected') x.r = { id: x.r.id, removed: `second pass: ${v.r.reason}` };
     tally[v.r.verdict]++;
@@ -1200,7 +1221,7 @@ function cmdBlind(prj, opts) {
 
 // guide-work/code-review.jsonl holds one line per record and language: where the code applies the record, that no
 // code does, or that the code contradicts it. The newest line of a record and language decides.
-const CODE_ITEMS = new Set(['3.1', '3.2', '3.3', '3.4', '3.6', '6.1', '6.2', '6.3', '6.4', '6.5', '6.6', '6.7', '7.2', '7.3', '7.4', '7.5', '7.6', '7.7']);
+const CODE_ITEMS = new Set(['3.1', '3.2', '3.3', '3.4', '3.6', '6.1', '6.2', '6.3', '6.4', '6.5', '6.6', '6.7', '7.2', '7.3', '7.4', '7.5', '7.6', '7.7', '11.2', '12.6']);
 const CODE_VERDICTS = ['applied', 'no_code', 'contradicted'];
 
 // A path inside a guide skill of the plugin, which exists there only after assemble, read from src/guide/code/.
@@ -1265,6 +1286,7 @@ function codeReviewStatus(prj, work, rendered, stamp) {
     if (!oneLine(v.reviewer)) p('needs "reviewer", who compared them');
     if (!isDate(v.date)) p('needs "date" as YYYY-MM-DD');
     if (!v.fingerprint && !oneLine(v.listed)) { p('needs "listed", the id "codecheck" printed when it listed the work this line compares'); continue; }
+    if (!v.fingerprint && !listings[v.listed]) { p(`names listing ${JSON.stringify(v.listed)}, which "codecheck" did not print. Run it before the comparison, and copy the id it prints`); continue; }
     if (stamp && !v.fingerprint) { if (asListed(v)) { v.fingerprint = print(v); stamped++; } else { v.fingerprint = 'not-as-listed'; late++; } }
     good.push(v);
   }
@@ -1349,7 +1371,7 @@ function contradictionStatus(prj, api, work, stamp) {
   if (stamp && stamped && errors.length === 0) fs.writeFileSync(file, `${rows.map((x) => JSON.stringify(x.r)).join('\n')}\n`);
   const changed = lastRead ? [...now].filter(([id, fp]) => lastRead.seen[id] !== fp).map(([id]) => id) : [...now.keys()];
   if (!lastRead) needed.push('the guide has not been read against itself yet');
-  else if (changed.length) needed.push(`${plural(changed.length, 'record or recipe')} changed since the guide was last read against itself: ${changed.slice(0, 40).join(', ')}${changed.length > 40 ? ', ...' : ''}`);
+  else if (changed.length) needed.push(`${plural(changed.length, 'record or recipe')} changed since the guide was last read against itself: ${changed.join(', ')}`);
   const listing = stamp && errors.length === 0 ? saveListing(listedFile, listings, Object.fromEntries(now)) : null;
   return { errors, needed, stamped, changed, first: !lastRead, pairs, open, listing };
 }
@@ -1384,25 +1406,49 @@ function cmdChange(prj, opts) {
       if (!x) { errors.push(`${row.at}: no record has id ${JSON.stringify(c.id)}. A new record is a new line in a file under guide-work/records/, without an id.`); continue; }
       if (x.r.removed !== undefined) { errors.push(`${row.at}: ${c.id} was removed`); continue; }
       const set = c.set && typeof c.set === 'object' && !Array.isArray(c.set) && Object.keys(c.set).length ? c.set : null;
-      if (!!set === oneLine(c.remove)) { errors.push(`${row.at}: a change has "id" and either "set" (the fields to replace, each given whole) or "remove" (the reason, one line)`); continue; }
-      const keys = set ? Object.keys(set) : ['*'];
-      if (keys.some((k) => ['id', 'item', 'removed'].includes(k))) { errors.push(`${row.at}: "id", "item" and "removed" cannot be set. To move a fact to another item, remove the record and write a new one.`); continue; }
+      const move = c.move !== undefined;
+      if (move && !ITEM.has(c.move)) { errors.push(`${row.at}: "move" is the id of the item the record moves to`); continue; }
+      if (move && c.move === x.r.item) { errors.push(`${row.at}: ${c.id} is already a record of item ${c.move}`); continue; }
+      if (!move && !!set === oneLine(c.remove)) { errors.push(`${row.at}: a change has "id" and one of "set" (the fields to replace, each given whole), "remove" (the reason, one line) or "move" (the item it moves to, with "set" for what changes on the way)`); continue; }
+      if (move && c.remove !== undefined) { errors.push(`${row.at}: a change either moves or removes a record`); continue; }
+      const keys = set && !move ? Object.keys(set) : ['*'];
+      if (set && Object.keys(set).some((k) => ['id', 'item', 'removed'].includes(k))) { errors.push(`${row.at}: "id", "item" and "removed" cannot be set. To move a fact to another item, use "move".`); continue; }
+      // An authored record states what a person answered. A new wording needs the answer that supports it.
+      if (set && !move && (set.statement !== undefined || set.fields !== undefined) && set.sources === undefined && (x.r.sources || []).some((src) => src?.kind === 'authored')) { errors.push(`${row.at}: ${c.id} rests on an authored source. Give "sources" in the same change, with the answer that supports the new wording.`); continue; }
       for (const k of keys) {
         const clash = [...touched].find(([t]) => t.startsWith(`${c.id}|`) && (k === '*' || t === `${c.id}|*` || t === `${c.id}|${k}`));
-        if (clash) errors.push(`${row.at}: ${c.id} ${k === '*' ? 'is removed' : `"${k}" is changed`} here and ${clash[0].endsWith('|*') ? 'removed' : 'changed'} at ${clash[1]}. Decide between the two changes.`);
+        if (clash) errors.push(`${row.at}: ${c.id} ${k === '*' ? 'is removed or moved' : `"${k}" is changed`} here and ${clash[0].endsWith('|*') ? 'removed or moved' : 'changed'} at ${clash[1]}. Decide between the two changes.`);
         touched.set(`${c.id}|${k}`, row.at);
       }
-      todo.push([x, c, set]);
+      todo.push([x, c, set, move]);
     }
   }
+  const renamed = new Map(); const gone = new Set(); const recipesChanged = new Set();
   if (errors.length === 0) {
-    for (const [x, c, set] of todo) x.r = set ? { ...x.r, ...set } : { id: x.r.id, removed: c.remove };
+    const next = new Map();
+    for (const y of work.records) { const m = typeof y.r.id === 'string' && y.r.id.match(/^(\d+\.\d+)\.(\d+)$/); if (m) next.set(m[1], Math.max(next.get(m[1]) || 0, Number(m[2]))); }
+    for (const [x, c, set, move] of todo) {
+      if (move) {
+        const n = (next.get(c.move) || 0) + 1; next.set(c.move, n);
+        const { id: _old, ...rest } = x.r;
+        work.records.push({ file: x.file, at: x.at, line: x.line, r: { id: `${c.move}.${n}`, ...rest, ...(set || {}), item: c.move } });
+        renamed.set(x.r.id, `${c.move}.${n}`);
+        x.r = { id: x.r.id, removed: `moved to ${c.move}.${n}` };
+      } else if (set) x.r = { ...x.r, ...set };
+      else { gone.add(x.r.id); x.r = { id: x.r.id, removed: c.remove }; }
+    }
+    // A recipe names the records that govern its operations: follow a moved record, and drop a removed one.
+    for (const rec of work.recipes) if (Array.isArray(rec.r.records) && rec.r.records.some((id) => renamed.has(id) || gone.has(id))) {
+      rec.r.records = rec.r.records.filter((id) => !gone.has(id)).map((id) => renamed.get(id) || id); recipesChanged.add(rec);
+    }
     errors.push(...validate(prj, api, work, true).errors);
   }
   if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Nothing was changed.'); }
   saveRecords(work);
-  const removed = todo.filter(([, , set]) => !set).length;
-  console.log(`${plural(todo.length - removed, 'record')} changed and ${removed} removed, from ${plural(files.length, 'file')}. Run "quotes" and "write" again.`);
+  for (const rec of recipesChanged) fs.writeFileSync(path.join(prj.work, 'recipes', `${rec.id}.json`), `${JSON.stringify(rec.r, null, 2)}\n`);
+  const removed = todo.filter(([, , set, move]) => !set && !move).length; const moved = todo.filter(([, , , move]) => move).length;
+  console.log(`${plural(todo.length - removed - moved, 'record')} changed, ${removed} removed and ${moved} moved, from ${plural(files.length, 'file')}.${recipesChanged.size ? ` ${plural(recipesChanged.size, 'recipe')} updated to follow.` : ''} Run "quotes" and "write" again.`);
+  for (const [from, to] of renamed) console.log(`moved: ${from} is now ${to}`);
 }
 
 // ---------- check ----------

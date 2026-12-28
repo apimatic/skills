@@ -182,17 +182,19 @@ fi
 mkdir -p "$TMP/w/src/spec"
 cat > "$TMP/w/src/spec/api.json" <<'EOF2'
 {"openapi": "3.1.0", "info": {"title": "W", "version": "1"}, "paths": {"/a": {"get": {"operationId": "getA", "x-permissions": [], "responses": {"200": {"description": "ok"}}},
-   "patch": {"operationId": "updateA", "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThingUpdate"}}}}, "responses": {"200": {"description": "ok"}}}}},
+   "patch": {"operationId": "updateA", "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThingUpdate"}}}}, "responses": {"200": {"description": "ok"}}}},
+   "/a/{id}/pause": {"post": {"operationId": "pauseA", "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"on_resume": {"type": "string", "default": "new_period"}}}}}}, "responses": {"200": {"description": "ok"}}}}},
  "webhooks": {"thing.created": {"post": {"requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"event_type": {"type": "string", "enum": ["thing.created", "thing.deleted"]}}}}}}, "responses": {"200": {"description": "ok"}}}},
               "thing.deleted": {"post": {"requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"event_type": {"type": "string", "enum": ["thing.deleted"]}}}}}}, "responses": {"200": {"description": "ok"}}}}},
- "components": {"schemas": {"ThingUpdate": {"type": "object", "properties": {"name": {"type": "string"}, "tax_mode": {"type": "string", "default": "account"}}}, "Thing": {"type": "object", "properties": {"old": {"type": "string", "deprecated": true}, "kind": {"type": "string", "x-enum-deprecated": ["legacy"]}}}}}}
+ "components": {"schemas": {"ThingUpdate": {"type": "object", "properties": {"name": {"type": "string"}, "tax_mode": {"type": "string", "default": "account"}, "l1": {"type": "object", "properties": {"l2": {"allOf": [{"type": "object", "properties": {"l3": {"type": "object", "properties": {"l4": {"oneOf": [{"type": "object", "properties": {"l5": {"type": "object", "properties": {"trial": {"type": "object", "properties": {"requires_card": {"type": "boolean", "default": true}}}}}}}]}}}}}]}}}}}, "Thing": {"type": "object", "properties": {"old": {"type": "string", "deprecated": true}, "kind": {"type": "string", "x-enum-deprecated": ["legacy"]}}}}}}
 EOF2
 if (cd "$TMP/w" && node "$GUIDE" facts > /dev/null 2>&1) \
   && grep -qF 'in 1 webhook the field that names the event allows other events' "$TMP/w/guide-work/spec-facts.md" \
   && grep -qF 'Marks inside schemas (fields, values): 2' "$TMP/w/guide-work/spec-facts.md" \
-  && grep -qF '1 update operation (PATCH or PUT) declares a default for a field of the request body: `updateA` (tax_mode)' "$TMP/w/guide-work/spec-facts.md" \
+  && grep -qF '1 update operation (PATCH or PUT) declares a default for a field of the request body: `updateA` (tax_mode, l1.l2.l3.l4.l5.trial.requires_card)' "$TMP/w/guide-work/spec-facts.md" \
+  && grep -qF '1 POST operation on an existing object declares a default for a field of the request body: `pauseA` (on_resume)' "$TMP/w/guide-work/spec-facts.md" \
   && ! grep -qF 'name at least one scope in an extension' "$TMP/w/guide-work/spec-facts.md"; then
-  pass "facts warns about a webhook that lists other events' names and an update that declares defaults, counts deprecated marks in schemas, and ignores an empty scope list"
+  pass "facts warns about a webhook that lists other events' names and about updates and actions that declare defaults, however deep, counts deprecated marks in schemas, and ignores an empty scope list"
 else
   fail "facts misses the webhook warning, the schema marks or counts an empty scope list:"; cat "$TMP/w/guide-work/spec-facts.md" 2> /dev/null || true
 fi
@@ -360,6 +362,14 @@ if (cd "$TMP/p" && node "$GUIDE" sample > /dev/null) && [ "$(grep -c . "$TMP/p/g
 else
   fail "sample picks too few records"
 fi
+# A verdict counts for a record of the sample. The tests below sample the files they judge whole.
+sample_whole() { (cd "$TMP/p" && node "$GUIDE" sample calls-responses.jsonl lifecycle.jsonl > /dev/null); }
+sample_whole
+if [ "$(grep -c '"item":"6\.' "$TMP/p/guide-work/sample.jsonl")" -eq "$(grep -c '"item":"6\.' "$TMP/p/guide-work/records/calls-responses.jsonl")" ] && grep -q '"sampled":"' "$TMP/p/guide-work/sample.jsonl"; then
+  pass "sample takes a named records file whole, and notes each record as it was sampled"
+else
+  fail "sample does not take a named records file whole"
+fi
 echo '{"id": "6.2.1", "verdict": "corrected", "reason": "test", "corrected": {"variant": "cursor or token"}}' > "$TMP/p/guide-work/review.jsonl"
 echo '{"id": "10.4.1", "verdict": "rejected", "reason": "test"}' >> "$TMP/p/guide-work/review.jsonl"
 if (cd "$TMP/p" && node "$GUIDE" review > /dev/null) && grep -qF '"variant":"cursor or token"' "$TMP/p/guide-work/records/calls-responses.jsonl" && grep -qF '{"id":"10.4.1","removed":"second pass: test"}' "$TMP/p/guide-work/records/lifecycle.jsonl"; then
@@ -369,8 +379,9 @@ else
 fi
 
 copy_example
+sample_whole
 : > "$TMP/p/guide-work/review.jsonl"
-for id in 6.1.1 6.3.1 6.4.1; do echo "{\"id\": \"$id\", \"verdict\": \"confirmed\", \"reason\": \"test\"}" >> "$TMP/p/guide-work/review.jsonl"; done
+for id in 6.1.1 6.3.1 6.4.1; do echo "{\"id\": \"$id\", \"verdict\": \"confirmed\"}" >> "$TMP/p/guide-work/review.jsonl"; done
 echo '{"id": "6.5.1", "verdict": "corrected", "reason": "a second page says it too", "corrected": {"conflict": null}}' >> "$TMP/p/guide-work/review.jsonl"
 echo '{"id": "6.2.1", "verdict": "corrected", "reason": "the page says 100", "corrected": {"fields": {"max_page_size": 100}}}' >> "$TMP/p/guide-work/review.jsonl"
 if (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF '2 corrected (1 in what the record states, 1 in its sources only)' "$TMP/out.txt" && ! grep -q 'more than a quarter' "$TMP/out.txt"; then
@@ -394,6 +405,28 @@ else
   fail "review does not name the file to check whole:"; cat "$TMP/out.txt"
 fi
 
+# Verdicts of an earlier pass, from a file written before verdicts were marked: the records are not in today's sample.
+copy_example
+(cd "$TMP/p" && node "$GUIDE" sample decide.jsonl > /dev/null)
+grep -v '"id":"6.2.1"' "$TMP/p/guide-work/sample.jsonl" > "$TMP/s.jsonl" && cp "$TMP/s.jsonl" "$TMP/p/guide-work/sample.jsonl"
+echo '{"id": "6.2.1", "verdict": "corrected", "reason": "an old pass", "corrected": {"fields": {"max_page_size": 7}}}' > "$TMP/p/guide-work/review.jsonl"
+before="$(cksum < "$TMP/p/guide-work/records/calls-responses.jsonl")"
+if ! (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF 'is of an earlier pass' "$TMP/out.txt" && [ "$before" = "$(cksum < "$TMP/p/guide-work/records/calls-responses.jsonl")" ]; then
+  pass "review refuses a verdict for a record that is not in the sample, and changes nothing"
+else
+  fail "review applied a verdict of an earlier pass:"; cat "$TMP/out.txt"
+fi
+
+copy_example
+sample_whole
+edit_record calls-responses.jsonl 6.2.1 'r.fields = { max_page_size: 200 }'
+echo '{"id": "6.2.1", "verdict": "corrected", "reason": "the page says 100", "corrected": {"fields": {"max_page_size": 100}}}' > "$TMP/p/guide-work/review.jsonl"
+if ! (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF 'changed after it was sampled' "$TMP/out.txt" && grep -F '"id":"6.2.1"' "$TMP/p/guide-work/records/calls-responses.jsonl" | grep -qF '"max_page_size":200'; then
+  pass "review refuses a verdict for a record that changed after it was sampled"
+else
+  fail "review does not name the file to check whole:"; cat "$TMP/out.txt"
+fi
+
 # ─────────────────────────────────────────────
 separator "changes to existing records"
 
@@ -401,7 +434,7 @@ copy_example
 mkdir -p "$TMP/p/guide-work/changes"
 echo '{"id": "6.2.1", "set": {"statement": "Lists return 50 items by default and 100 at most, newest first"}}' > "$TMP/p/guide-work/changes/a.jsonl"
 echo '{"id": "3.6.2", "remove": "the host no longer has that panel"}' > "$TMP/p/guide-work/changes/b.jsonl"
-if (cd "$TMP/p" && node "$GUIDE" change guide-work/changes/a.jsonl guide-work/changes/b.jsonl > "$TMP/out.txt" 2>&1) && grep -qF '1 record changed and 1 removed, from 2 files' "$TMP/out.txt" \
+if (cd "$TMP/p" && node "$GUIDE" change guide-work/changes/a.jsonl guide-work/changes/b.jsonl > "$TMP/out.txt" 2>&1) && grep -qF '1 record changed, 1 removed and 0 moved, from 2 files' "$TMP/out.txt" \
   && grep -qF '"statement":"Lists return 50 items by default and 100 at most, newest first"' "$TMP/p/guide-work/records/calls-responses.jsonl" && grep -qF '{"id":"3.6.2","removed":"the host no longer has that panel"}' "$TMP/p/guide-work/records/access.jsonl"; then
   pass "change applies files of changes from several agents"
 else
@@ -424,6 +457,37 @@ expect_change_fails "a change to a record another file removes" '{"id": "6.2.1",
 expect_change_fails "a change to an id no record has" '{"id": "6.2.99", "set": {"statement": "One"}}'
 expect_change_fails "a change that leaves a record invalid" '{"id": "6.2.1", "set": {"sources": []}}'
 expect_change_fails "a change of a record's item" '{"id": "6.2.1", "set": {"item": "6.3"}}'
+expect_change_fails "a new wording of an answer the provider gave, without the answer" '{"id": "11.2.1", "set": {"statement": "Ask the user which plan and which trial to sell"}}'
+
+# A record moves to another item: it gets its new id at once, and the recipe that names it follows.
+copy_example; mkdir -p "$TMP/p/guide-work/changes"
+sed -i.bak 's/{"item": "13.1", "applies": "no", "reason": "[^"]*"}/{"item": "13.1", "applies": "yes"}/' "$TMP/p/guide-work/applies.jsonl"
+edit_recipe 'r.records = ["3.6.2", "6.5.1"]'
+echo '{"id": "3.6.2", "move": "13.1", "set": {"scope": ["createSubscription"], "variant": "a refusal"}}' > "$TMP/p/guide-work/changes/a.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" change guide-work/changes/a.jsonl > "$TMP/out.txt" 2>&1) && grep -qF 'moved: 3.6.2 is now 13.1.1' "$TMP/out.txt" && grep -qF '{"id":"3.6.2","removed":"moved to 13.1.1"}' "$TMP/p/guide-work/records/"*.jsonl \
+  && grep -q '"id":"13.1.1","item":"13.1"' "$TMP/p/guide-work/records/"*.jsonl && grep -qF '"13.1.1"' "$TMP/p/guide-work/recipes/01-start-a-subscription.json" && ! grep -qF '"3.6.2"' "$TMP/p/guide-work/recipes/01-start-a-subscription.json" \
+  && (cd "$TMP/p" && node "$GUIDE" write > "$TMP/out.txt" 2>&1) && [ -f "$TMP/p/src/guide/operation-rules.md" ]; then
+  pass "change moves a record to another item, and the recipe that names it follows"
+else
+  fail "change does not move a record:"; cat "$TMP/out.txt"
+fi
+
+copy_example; mkdir -p "$TMP/p/guide-work/changes"
+edit_recipe 'r.records = ["3.6.2", "6.5.1"]'
+echo '{"id": "3.6.2", "remove": "the host no longer has that panel"}' > "$TMP/p/guide-work/changes/a.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" change guide-work/changes/a.jsonl > "$TMP/out.txt" 2>&1) && grep -qF '1 recipe updated to follow' "$TMP/out.txt" && ! grep -qF '"3.6.2"' "$TMP/p/guide-work/recipes/01-start-a-subscription.json" && grep -qF '"6.5.1"' "$TMP/p/guide-work/recipes/01-start-a-subscription.json"; then
+  pass "change takes a removed record out of the recipes that name it"
+else
+  fail "change leaves a removed record in a recipe:"; cat "$TMP/out.txt"
+fi
+
+copy_example
+edit_record calls-responses.jsonl 6.5.1 'r.sources[0].line = 3'
+if (cd "$TMP/p" && node "$GUIDE" quotes --check > "$TMP/out.txt" 2>&1) && grep -F '"id":"6.5.1"' "$TMP/p/guide-work/records/calls-responses.jsonl" | grep -qF '"line":3'; then
+  pass "quotes --check checks and changes no file"
+else
+  fail "quotes --check changed a file, or failed:"; cat "$TMP/out.txt"
+fi
 
 copy_example
 edit_record calls-responses.jsonl 6.5.1 'r.sources[0].line = 3'
@@ -437,7 +501,7 @@ fi
 separator "the code against the records"
 
 copy_example
-if (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 15 records and recipe steps compared with the code, none contradicted' "$TMP/out.txt"; then
+if (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -q '^OK: 17 records and recipe steps compared with the code, none contradicted' "$TMP/out.txt"; then
   pass "codecheck accepts the example: every record the code should apply is compared"
 else
   fail "codecheck fails on the example:"; cat "$TMP/out.txt"
@@ -480,7 +544,7 @@ expect_review_fails "a no_code verdict given before a code file was added" \
 expect_review_fails "a record that governs an operation of a recipe and was not compared" \
   'edit_record working-rules.jsonl 11.4.1 "r.scope = [\"createSubscription\"]" && node "$GUIDE" write > /dev/null && (node "$GUIDE" contradictions > /dev/null 2>&1 || true) && echo "{\"read\": true, \"listed\": \"$(last_listing contradictions-listed.json)\", \"reader\": \"r\", \"date\": \"2026-12-24\"}" >> guide-work/contradictions.jsonl && node "$GUIDE" contradictions > /dev/null'
 expect_review_fails "a comparison that was never stamped" \
-  'edit_review "rows.forEach((r) => { if (r.record === \"6.2.1\") { delete r.fingerprint; r.listed = LISTED(); } })"'
+  'node "$GUIDE" codecheck > /dev/null; edit_review "rows.forEach((r) => { if (r.record === \"6.2.1\") { delete r.fingerprint; r.listed = LISTED(); } })"'
 
 copy_example
 (cd "$TMP/p" && node "$GUIDE" codecheck > /dev/null)
@@ -517,6 +581,15 @@ if ! (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF 
   pass "codecheck does not count a comparison made before a change, also when codecheck ran again after the change"
 else
   fail "a later codecheck run stood in for the listing the reviewer worked from:"; cat "$TMP/out.txt"
+fi
+
+copy_example
+(cd "$TMP/p" && node "$GUIDE" codecheck > /dev/null)
+edit_review 'const { fingerprint, ...fresh } = rows[1]; rows.push({ ...fresh, listed: "deadbeef" })'
+if ! (cd "$TMP/p" && node "$GUIDE" codecheck > "$TMP/out.txt" 2>&1) && grep -qF 'names listing "deadbeef", which "codecheck" did not print' "$TMP/out.txt"; then
+  pass "codecheck says so when a line names a listing it never printed"
+else
+  fail "codecheck gives the wrong message for an unknown listing:"; cat "$TMP/out.txt"
 fi
 
 copy_example

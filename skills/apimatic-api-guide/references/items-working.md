@@ -49,5 +49,5 @@ This is not an item of the taxonomy. It is the place for rules the business rule
 - **Applies when:** the provider's own site states a rule of one operation that neither the definition nor the project's docs state.
 - **Variants:** a refusal; a side effect; a limit; an error code for a condition the business rules already have.
 - **Must state:** the rule, with the operations in `scope`; the error code, when the page names one; for a code alone, the id of the business rule in `fields.rule` and the code in `fields.code`.
-- **Sources:** web.
-- **Done when:** every record names at least one operation, none repeats a business rule, and every recipe that calls one of the operations names the record in `records`.
+- **Sources:** web, live.
+- **Done when:** every record names at least one operation, none repeats a business rule or a bound of the definition's schema, and every recipe that calls one of the operations names the record in `records`. The operations the recipes and scripts call are covered; the rest of the provider's error reference is linked, not copied.

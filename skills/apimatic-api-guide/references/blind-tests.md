@@ -6,6 +6,7 @@ A guide is finished when an agent that knows nothing about how it was written ca
 
 The agent in a blind run:
 
+- starts with no credential of yours in its environment: unset the sandbox variable in the shell that starts it, and give it only in the second turn, by name;
 - is a new session or a subagent started with no context of yours. A fork of your own session is not blind, and neither is an agent you briefed;
 - works in a new project of the recipe's language that holds only its manifest (for example after `npm init -y`), so that installing packages changes nothing outside it;
 - works outside this APIMatic project and outside every folder that holds instructions for an agent (a `CLAUDE.md`, an `AGENTS.md`, rules files) in it or in any parent folder: a temporary folder is the safe place;

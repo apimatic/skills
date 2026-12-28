@@ -6,7 +6,7 @@ How an agent works with this API: inputs to ask for, fixed messages, rules and s
 
 Variant: `inputs asked once`.
 
-- Ask the user which plan to sell and in which currency before creating anything. *(authored; provider, 2026-12-24; `11.2.1`)*
+- Ask the user which plan to sell before creating anything. *(authored; provider, 2026-12-24; `11.2.1`)*
 
 ## 11.4 Avoid known mistakes
 
