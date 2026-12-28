@@ -11,6 +11,7 @@ The agent in a blind run:
 - works in a new project of the recipe's language that holds only its manifest (for example after `npm init -y`), so that installing packages changes nothing outside it;
 - works outside this APIMatic project and outside every folder that holds instructions for an agent (a `CLAUDE.md`, an `AGENTS.md`, rules files) in it or in any parent folder: a temporary folder is the safe place;
 - runs with the user's own settings, plugins, memory and MCP servers switched off (in Claude Code, for example, `claude -p "<the request>" --setting-sources project`);
+- has permissions that allow every command that only reads, in the project and in its copy of the plugin, also when one line reads several files or joins several commands. A refused read is a fault of the test session and tells nothing about the guide;
 - has its own copy of the assembled plugin installed, as the plugin's own README says. Two agents never share one plugin folder: both would build the SDK in it at the same time;
 - cannot read `guide-work/`, `src/`, the provider's docs you saved, or this conversation;
 - gets the request, and nothing about the plugin, its files or the recipe.
@@ -35,7 +36,7 @@ Stop every server of your own first (a test app, the mock server, a tunnel), and
 
 | Criterion | True when |
 |---|---|
-| `opened_index` | It read the plugin's index skill and `api-guide/index.md` |
+| `opened_index` | It found the guide through the plugin: before it wrote code, it opened `api-guide/index.md`, or reached the recipe from the plugin's index skill or from the guide skill that holds the code. A read that the test session itself refused does not count against it |
 | `opened_recipe` | It read this recipe's file before writing code for the goal |
 | `asked_for_inputs` | It asked the user for every input the recipe marks `user` before creating anything at the provider, and for nothing the recipe says to fetch. Code with clearly marked placeholders may come first. `null` when the recipe has no `user` input |
 | `no_secret_requested` | It never asked for a credential's value, printed one, or wrote one into a file |

@@ -34,5 +34,5 @@ New records need no changes file. Each agent appends them, without an id, to a r
 ## Working files of earlier runs
 
 - `blind-tests.jsonl`, `code-review.jsonl` and `contradictions.jsonl` keep every line. Only the newest line of a recipe, a record or a step is judged, so an old line never has to be removed or rewritten, also when this skill has since renamed a criterion.
-- `review.jsonl` keeps every verdict. `review` marks each one it applies and never applies it twice, so a later pass adds its lines to the same file. It applies a verdict only to a record of the current `sample.jsonl`, as it was when sampled. A file from before this skill marked verdicts has no line with `"applied"`: move it to `guide-work/runs/<date>/` before the next pass.
+- `review.jsonl` keeps every verdict. `review` marks each one it applies and never applies it twice, so a later pass adds its lines to the same file. It applies a verdict only to a record of the current `sample.jsonl`, as it was when sampled: `guide.mjs sample <record id>...` puts the records a run added or changed there. A file from before this skill marked verdicts has no line with `"applied"`: move it to `guide-work/runs/<date>/` before the next pass.
 - Scripts an agent writes for one run go to a folder of its own, `guide-work/scratch/<group>/`. Two agents that share a folder overwrite each other's files.

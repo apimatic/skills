@@ -362,6 +362,17 @@ if (cd "$TMP/p" && node "$GUIDE" sample > /dev/null) && [ "$(grep -c . "$TMP/p/g
 else
   fail "sample picks too few records"
 fi
+# An update run checks what it changed: the records it names, and no others.
+if (cd "$TMP/p" && node "$GUIDE" sample 6.2.1 6.1.1 > "$TMP/out.txt") && [ "$(grep -c . "$TMP/p/guide-work/sample.jsonl")" -eq 2 ] && grep -qF '"id":"6.2.1"' "$TMP/p/guide-work/sample.jsonl" && grep -qF '"id":"6.1.1"' "$TMP/p/guide-work/sample.jsonl" && grep -qF 'the ones you named' "$TMP/out.txt"; then
+  pass "sample takes the records it is given by id, and no others"
+else
+  fail "sample does not take records by id"; cat "$TMP/out.txt"
+fi
+if ! (cd "$TMP/p" && node "$GUIDE" sample 6.2.999 > "$TMP/out.txt" 2>&1) && grep -qF 'no record has id 6.2.999' "$TMP/out.txt"; then
+  pass "sample refuses an id no record has"
+else
+  fail "sample accepts an id no record has"; cat "$TMP/out.txt"
+fi
 # A verdict counts for a record of the sample. The tests below sample the files they judge whole.
 sample_whole() { (cd "$TMP/p" && node "$GUIDE" sample calls-responses.jsonl lifecycle.jsonl > /dev/null); }
 sample_whole
@@ -403,6 +414,17 @@ if (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF 'call
   pass "review names a records file with more than a quarter of its sample wrong"
 else
   fail "review does not name the file to check whole:"; cat "$TMP/out.txt"
+fi
+
+# A recipe names the records that govern its operations: a rejected one is taken out, or the next "quotes" refuses the recipe.
+copy_example
+edit_recipe 'r.records = ["6.5.1", "10.4.1"]'
+(cd "$TMP/p" && node "$GUIDE" sample 10.4.1 > /dev/null)
+echo '{"id": "10.4.1", "verdict": "rejected", "reason": "test"}' > "$TMP/p/guide-work/review.jsonl"
+if (cd "$TMP/p" && node "$GUIDE" review > "$TMP/out.txt" 2>&1) && grep -qF '1 recipe no longer names a rejected record' "$TMP/out.txt" && ! grep -rqF '10.4.1' "$TMP/p/guide-work/recipes" && grep -rqF '6.5.1' "$TMP/p/guide-work/recipes" && ! (cd "$TMP/p" && node "$GUIDE" quotes 2>&1) | grep -qF 'which is not the id of a record'; then
+  pass "review takes a rejected record out of the recipes that name it"
+else
+  fail "a recipe still names a record that review rejected:"; cat "$TMP/out.txt"
 fi
 
 # Verdicts of an earlier pass, from a file written before verdicts were marked: the records are not in today's sample.
@@ -767,6 +789,14 @@ if diff -r "$TMP/plugin-first" "$TMP/plugin" > /dev/null; then
   pass "assemble run twice gives the same plugin"
 else
   fail "assemble run twice changes the plugin"
+fi
+
+# The recipe table names the recipes by path, so the index has to be asked for there, before the first recipe.
+S="$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md"
+if [ "$(grep -nF 'Read `api-guide/index.md` first, then the recipe' "$S" | cut -d: -f1)" -lt "$(grep -nF 'api-guide/recipes/' "$S" | head -1 | cut -d: -f1)" ]; then
+  pass "the guide skill asks for the index before it names a recipe"
+else
+  fail "the guide skill names a recipe before it asks for the index"
 fi
 
 if grep -qF 'These rules win over anything above' "$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md" && grep -qF '`scripts/inspect.ts`' "$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md"; then

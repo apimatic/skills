@@ -9,6 +9,7 @@
 //                                        correct the line a spec or docs quote is on (--check changes no file)
 //   node guide.mjs sample [--percent N] [<records file>...]   pick records for the second pass: guide-work/sample.jsonl;
 //                                        a named records file is taken whole
+//   node guide.mjs sample <record id>... take these records only, for a second pass of what a run changed
 //   node guide.mjs change <file>...      apply files of changes to existing records: set fields, remove, or move to another item
 //   node guide.mjs write                 give new records their ids and write src/guide/
 //   node guide.mjs review                apply guide-work/review.jsonl to the records
@@ -1053,20 +1054,23 @@ function cmdSample(prj, opts) {
   const percent = Number.isFinite(opts.percent) ? opts.percent : 10;
   const byFile = new Map();
   for (const x of live(work)) if (x.r.id) { if (!byFile.has(x.file)) byFile.set(x.file, []); byFile.get(x.file).push(x.r); }
+  // Record ids name what a run changed: the sample then holds these records, and a named file, and nothing at random.
+  const ids = opts._.slice(1).filter((a) => /^\d+\.\d+\.\d+$/.test(a));
   const picked = [];
-  for (const rows of byFile.values()) {
+  for (const id of new Set(ids)) { const r = [...byFile.values()].flat().find((y) => y.id === id); if (!r) die(`no record has id ${id}, or it was removed`); picked.push(r); }
+  if (ids.length === 0) for (const rows of byFile.values()) {
     const k = Math.max(Math.min(5, rows.length), Math.round((rows.length * percent) / 100));
     const pool = [...rows];
     for (let n = 0; n < k && pool.length; n++) picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
   }
   if (picked.length === 0) die('no record has an id yet. Run "write" first.');
   // Each line carries the record's fingerprint, so "review" can tell a verdict on the record as it was sampled.
-  const whole = (opts._.slice(1).map((f) => path.basename(f)));
+  const whole = opts._.slice(1).filter((a) => !ids.includes(a)).map((f) => path.basename(f));
   for (const [file, rows] of byFile) if (whole.includes(path.basename(file))) for (const r of rows) if (!picked.includes(r)) picked.push(r);
   const unknown = whole.filter((f) => ![...byFile.keys()].some((k) => path.basename(k) === f));
   if (unknown.length) die(`no records file is named ${unknown.join(', ')}. Name a file of guide-work/records/ to sample all of it.`);
   fs.writeFileSync(path.join(prj.work, 'sample.jsonl'), `${picked.map((r) => JSON.stringify({ ...r, sampled: hash(JSON.stringify(r)) })).join('\n')}\n`);
-  console.log(`guide-work/sample.jsonl: ${plural(picked.length, 'record')} (at least five of each records file) to check against their sources. Write one verdict per record to guide-work/review.jsonl.`);
+  console.log(`guide-work/sample.jsonl: ${plural(picked.length, 'record')} (${ids.length ? 'the ones you named' : 'at least five of each records file'}) to check against their sources. Write one verdict per record to guide-work/review.jsonl.`);
 }
 
 function cmdReview(prj) {
@@ -1095,9 +1099,16 @@ function cmdReview(prj) {
   }
   if (errors.length) { errors.forEach((e) => console.error(`error: ${e}`)); die('Nothing was changed.'); }
   saveRecords(work);
+  // A rejected record is gone, so the recipes stop naming it, as with "change".
+  const gone = new Set(fresh.filter((v) => v.r.verdict === 'rejected').map((v) => v.r.id));
+  let followed = 0;
+  for (const rec of work.recipes) if (Array.isArray(rec.r.records) && rec.r.records.some((id) => gone.has(id))) {
+    rec.r.records = rec.r.records.filter((id) => !gone.has(id)); followed++;
+    fs.writeFileSync(path.join(prj.work, 'recipes', `${rec.id}.json`), `${JSON.stringify(rec.r, null, 2)}\n`);
+  }
   // A verdict is applied once: a later pass adds its lines to the same file without the earlier ones running again.
   fs.writeFileSync(path.join(prj.work, 'review.jsonl'), `${verdicts.map((v) => JSON.stringify({ ...v.r, applied: true })).join('\n')}\n`);
-  console.log(`second pass: ${tally.confirmed} confirmed, ${tally.corrected} corrected (${content} in what the record states, ${tally.corrected - content} in its sources only), ${tally.rejected} rejected. Run "quotes" and "write" again.`);
+  console.log(`second pass: ${tally.confirmed} confirmed, ${tally.corrected} corrected (${content} in what the record states, ${tally.corrected - content} in its sources only), ${tally.rejected} rejected.${followed ? ` ${plural(followed, 'recipe')} no longer ${followed === 1 ? 'names' : 'name'} a rejected record.` : ''} Run "quotes" and "write" again.`);
   for (const [file, t] of perFile) if (t.wrong * 4 > t.all) console.log(`${path.basename(file)}: ${t.wrong} of ${t.all} sampled records were rejected or wrong in what they state, more than a quarter. Check every record of this file the same way.`);
 }
 
@@ -1511,8 +1522,8 @@ function languageSkill(prj, api, work, rendered, lang, slug) {
   let description = `What to build with ${api.title} in a ${L} project, on the ${api.title} SDK: ${goals.length ? `${goals.join('; ')}. ` : ''}Load it when the user wants a feature built on ${api.title}, before writing code. It gives the recipes, templates, scripts and tests, and points to api-guide/ for how ${api.title} behaves. It does not replace ${lang}-integrate-${slug}, the SDK workflow.`;
   if (description.length > LIMITS.description) description = `What to build with ${api.title} in a ${L} project, on the ${api.title} SDK: recipes, templates, scripts and tests. Load it when the user wants a feature built on ${api.title}, before writing code. It points to api-guide/ for how ${api.title} behaves. It does not replace ${lang}-integrate-${slug}, the SDK workflow.`;
   const out = ['---', `name: ${JSON.stringify(name)}`, `description: ${JSON.stringify(description)}`, '---', '', `# ${api.title} guide (${L})`, '',
-    `This skill holds the code. The facts are in \`<plugin-root>/api-guide/\` (the plugin root is the directory holding \`skills/\`): open \`api-guide/index.md\` first, then only the file of the stage the work is in. \`${lang}-integrate-${slug}\` stays the SDK workflow, and every call goes through the SDK.`, ''];
-  if (work.recipes.length) out.push('## Goals and recipes', '', ...mdTable(['Goal', 'Built', 'Recipe'], work.recipes.map((x) => [x.r.goal, x.r.default ? 'by default' : 'on request', `\`api-guide/recipes/${x.id}.md\``])), '');
+    `This skill holds the code. The facts are in \`<plugin-root>/api-guide/\` (the plugin root is the directory holding \`skills/\`): read \`api-guide/index.md\` before any other file there, a recipe included, then only the files of the stage the work is in. It is the one place that says which file holds which fact: a long part is split over several files, and the names alone do not show it. \`${lang}-integrate-${slug}\` stays the SDK workflow, and every call goes through the SDK.`, ''];
+  if (work.recipes.length) out.push('## Goals and recipes', '', 'Read `api-guide/index.md` first, then the recipe of the goal.', '', ...mdTable(['Goal', 'Built', 'Recipe'], work.recipes.map((x) => [x.r.goal, x.r.default ? 'by default' : 'on request', `\`api-guide/recipes/${x.id}.md\``])), '');
   const section = (title, id, intro) => { const rs = recs(id); if (rs.length) out.push(`## ${title}`, '', ...(intro ? [intro, ''] : []), ...rs.map((r, k) => `${k + 1}. ${sentence(r.statement)}`), ''); };
   section('Before you start', '11.2', 'Ask the user for these in one message, before creating anything. Fetch everything else yourself.');
   const files = codeFiles(prj, lang);
