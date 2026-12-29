@@ -21,6 +21,7 @@ A recipe takes one user goal from nothing to a result someone can observe. It na
 - Mark a call `"mock": false` when the mock server cannot show it: a call that sends values of its own, a step that depends on what an earlier call changed, or the provider doing something on its own. For most create and update calls that is the case.
 - List in `rules` the ids of the business rules of every operation the recipe calls, when `src/rules/` exists, and in `records` the ids of the guide's records whose `scope` names one of those operations. Do not copy their text.
 - A step the goal depends on is not optional. When it needs something the user may not have, such as a public address for a webhook, the recipe asks for that input before anything is created at the provider, and says how to get it. Code may be written first, with a clearly marked placeholder. It does not offer to leave the step out: an agent takes the offer, and the app misses its goal. When the user says it cannot be had, the recipe says what the user then gets instead, and the user agrees to that before the agent goes on.
+- A rule that gives a wrong result without an error when it is ignored (a number shown without its unit, a list cut short, a filter that leaves things out) is not left in a record alone. When the recipe's flow meets it, say it in a few words in the `does` or the `check` of the step it belongs to, apply it in the template, and test it with a value that shows the fault. An agent that builds from the recipe may never open the record.
 - List in `permissions` what the recipe's calls need and also what its scripts and background jobs read.
 - Do not say where the app's files go or in what order to build the app.
 
@@ -59,6 +60,11 @@ Rules for every code file:
 | The first items of a queue fail every time | The later ones still get their turn |
 | The same event or request arrives twice, or an older one arrives last | The result is the same as with one, and the newest state stays |
 | The process stops between a call and saving its result | The next start neither repeats the effect nor loses it |
+| A later part of a long save fails, or the page is reloaded during it | A new try adds only the missing parts, or starts again after an undo |
+| A user changes one field twice, and the first call is retried | The second choice stays |
+| Many changes arrive at once while a user saves | The save does not wait for them |
+| A refresh fails, or the page was disconnected | What was shown stays, and the page then loads the current state |
+| Somebody loses access to the app with a page open | The app refuses the next request, update and file; a link of the provider already handed out ends when it expires, and the guide says when |
 
 A file that fails a check is fixed or removed before `assemble`.
 
@@ -76,7 +82,7 @@ For each language with code, the reviewer writes lines to `guide-work/code-revie
 ```
 
 - `applied`: the file named in `where` does everything the record or the step says. A `note` may say how.
-- `no_code`: no code file has to apply it, and `note` says why: the record is about something a person or the provider does, about a feature no code file claims to have, about a route or page that the app and not these files provides, or it is a plain fact about an operation that asks nothing of the code. A value the code passes on for the provider to refuse is `no_code` when the provider refuses it with an error the code handles, and `contradicted` when it would fail later without one. A recipe step is `no_code` only when a person does it outside the app.
+- `no_code`: no code file has to apply it, and `note` says why: the record is about something a person or the provider does, about a feature no code file claims to have, about a route or page that the app and not these files provides, or it is a plain fact about an operation that asks nothing of the code. How a value has to be shown does ask something: a template that supplies a value for display, without what is needed to show it, is `contradicted`. One that only stores or passes data on is not. A value the code passes on for the provider to refuse is `no_code` when the provider refuses it with an error the code handles, and `contradicted` when it would fail later without one. A recipe step is `no_code` only when a person does it outside the app.
 - `contradicted`: the code does something else, does only part of it, or leaves out what a recipe step promises. An input the guide tells the agent to ask the user for (item 11.2) is `contradicted` when no recipe step, script or template has a place for the answer. Fix the code, or the record if the code is right and a source supports it, and write a new line.
 
 The reviewer also follows each recipe through the code past its last step: what the code does when the result is later undone, when the input holds more than the recipe's plain case, and when something arrives that it cannot read. A case no record covers is a missing record, and goes back to Step 5.
