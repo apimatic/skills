@@ -36,9 +36,10 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always.
 - **Variants:** the bare resource; an envelope with data and metadata; a list envelope; a union chosen by a discriminator; errors inside a 200 body; no body; a file or a stream; a job handle to poll.
-- **Must state:** the envelope's fields and where the SDK exposes them; fields that are null or absent in practice (found by the read sweep of `sdk-check.md`); units of amounts and sizes (money, bytes, durations), when the API has them; text or lists the answer cuts short, how to tell, and how to read the rest; date and time format and zone; id formats; for a file the API produces (a report or an export), its format and columns; what the app does with a value the SDK cannot place, such as an unknown enum value.
+- **Must state:** the envelope's fields and where the SDK exposes them; fields that are null or absent in practice (found by the read sweep of `sdk-check.md`); units of amounts and sizes (money, bytes, durations), when the API has them; text or lists the answer cuts short, how to tell, and how to read the rest; date and time format and zone; id formats, and whether an id may go into an address, the API's or the app's own, as it is; for a file the API produces (a report or an export), its format and columns; what the app does with a value the SDK cannot place, such as an unknown enum value.
+- **Must state, when a recipe shows or filters such values** (facts with their source, the rest as a `pattern`): a table of each kind of value a recipe shows: where its display format is stated (a unit, a currency, a percent or a number of decimals may stand in the schema and not in the value), and what the app shows for it. For dates: that a date without a time is the same day everywhere, and that a date with a time belongs to the viewer's day, also in a filter such as "due today", unless the API or the business fixes another zone. For lists: that an entry is matched by its id, or by a stated key when it has none, never by its position or its type, so that two fields of one type are not mixed up; and that a stored copy of a file is tied to its version or last change too, since a replaced file can keep its id. For parts that share a name: where one kind has another shape (plain text in one, formatted text in another).
 - **Sources:** spec, sdk, live, docs.
-- **Done when:** each "null in practice" claim has a `live` source.
+- **Done when:** each "null in practice" claim has a `live` source, and every kind of value a recipe shows is in the table.
 
 ## 6.2 Page through lists
 
@@ -60,7 +61,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always. When the provider documents no limit, one record says so.
 - **Variants:** not documented; a fixed window per key; limits per group of endpoints; limits per address or per resource; a concurrency limit; a quota per day or month; a cost in points per call.
-- **Must state:** the numbers, their unit and what they count per (key, account, address); the response headers; the status and body when exceeded, and how long to wait; what the SDK retries by default, and what the app must change; response times the provider states, the operations that are slow, and the timeout to set; differences in the sandbox, or that a test workspace has the limits of production and shares them with other apps, when a source says so.
+- **Must state:** the numbers, their unit and what they count per (key, account, address); the response headers; the status and body when exceeded, and how long to wait; what the SDK retries by default, and what the app must change; response times the provider states, the operations that are slow, and the timeout to set; when jobs and people share a limit, how a person's save goes ahead of background reads, and from how many changes on one list query is cheaper than one read for each; differences in the sandbox, or that a test workspace has the limits of production and shares them with other apps, when a source says so.
 - **Sources:** docs or web, sdk (the retry settings), live.
 - **Done when:** the SDK's default retry statuses are compared with the provider's guidance, and each difference is a record.
 
@@ -69,21 +70,24 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 - **Applies when:** the API has any write.
 - **Variants:** an idempotency key the provider documents; writes that are repeatable by design (a PUT, or a unique client reference); none documented, so the app records a claim before the write and re-reads after an unknown result; conditional writes with a version check.
 - **Must state:** the variant for each class of write; for a key, the header name, how long it is remembered and what a repeat returns; what the SDK sends by default and whether the provider honours it; the three results of a write (refused, unknown, not sent) and how to settle an unknown one.
+- **Must state, when one action of the user takes several calls** (content longer than one request may hold, an object and then its parts): the most one request may hold; whether the calls can be made in one; what is left at the provider when a later call fails; what the app stores after each call, on the server and not only in the page, so that a new try goes on after the last part saved, also after a reload, or what was saved is undone first; how it settles a part whose result is unknown; and what the user is told: that it failed, and which part is saved.
+- **Must state, when people edit in the app** (mostly a `pattern`): that only fields the user changed are sent, and a field that was only opened is not; that where an update replaces the whole object or list, the app sends the current one, read in full just before, with the change in it; that text not yet saved survives a failed save, a refresh and a reload, or the user is warned (card data and secrets are never kept for this).
 - **Sources:** docs or web, spec, sdk, live.
-- **Done when:** a test repeats one write and shows one resource.
+- **Done when:** a test repeats one write and shows one resource. For an action of several calls: a test stops it after the first part, tries again, and finds each part once, or none after an undo.
 
 ## 6.6 Decide what to cache and how fresh it must be
 
-- **Applies when:** the app reads the same data more than once per user action, or calls are limited or billed.
+- **Applies when:** the app reads the same data more than once per user action, calls are limited or billed, or an open page follows changes.
 - **Variants:** no cache; a short lifetime for catalog-like reads; a local copy kept current by webhooks; conditional reads with an ETag.
 - **Must state, per class of data:** its source of truth; the longest it may be out of date; what invalidates it; what is never cached.
+- **Must state, when an open page follows changes** (mostly a `pattern`): that the page loads the current state again after its connection was lost; that a failed or partial refresh removes nothing and says how old the data is, while a complete one, a stated deletion or a loss of access does remove; that data kept this way grants no access (7.7); that the page says "live" only while updates do arrive, and how the app can tell.
 - **Sources:** authored, docs.
 - **Done when:** every read in a recipe falls in one class.
 
 ## 6.7 Avoid race conditions
 
-- **Applies when:** two callers can change one resource, events can arrive out of order, or the app runs more than one instance.
+- **Applies when:** two callers can change one resource, a user can change one field twice in a row, events can arrive out of order, or the app runs more than one instance.
 - **Variants:** none known; version checks that answer 409 or 412; provider locks that refuse a second change in progress; an update that replaces a whole list, so two writers overwrite each other; events delivered twice or out of order; reads that lag behind writes; scheduled jobs run by several instances.
-- **Must state:** the operations that can conflict and the status returned; the pattern for each (re-read and retry, newest timestamp wins, lease a job); which jobs are safe on several instances; what keeps a user from doing the same one-time or paid action twice (a second purchase of the same thing, a second sign-up, the same page created twice), and what happens to a session that is still open when the first one completes; what a call that is still running may write after the user has disconnected or cancelled.
+- **Must state:** the operations that can conflict and the status returned; the pattern for each (re-read and retry, newest timestamp wins, lease a job); which jobs are safe on several instances; what keeps a user from doing the same one-time or paid action twice (a second purchase of the same thing, a second sign-up, the same page created twice), and what happens to a session that is still open when the first one completes; what a call that is still running may write after the user has disconnected or cancelled; when a user changes one field twice, how the last choice wins: the next change to an object waits until the call before it and its retries have ended, and an older value of the same field is not sent again.
 - **Sources:** docs, live, authored.
 - **Done when:** every scheduled job in a script or template says whether two copies may run.
