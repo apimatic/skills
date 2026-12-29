@@ -173,6 +173,17 @@ else
   fail "facts does not count deprecated operations"
 fi
 
+mkdir -p "$TMP/inline/src/spec"
+cat > "$TMP/inline/src/spec/api.json" <<'EOF2'
+{"openapi":"3.1.0","info":{"title":"I","version":"1"},"paths":{"/a":{"post":{"operationId":"makeA","parameters":[{"name":"f","in":"query","schema":{"type":"object","properties":{"x":{"type":"string","deprecated":true}}}}],"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"default":{"type":"string","deprecated":true},"shared":{"$ref":"#/components/schemas/S"}},"example":{"deprecated":true}}}}},"responses":{"200":{"$ref":"#/components/responses/Ok"},"201":{"description":"ok","content":{"application/json":{"schema":{"$ref":"#/components/schemas/S"}}}}}}}},"webhooks":{"a.made":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"was":{"type":"string","deprecated":true}}}}}},"responses":{"200":{"description":"ok"}}}}},"components":{"responses":{"Ok":{"description":"ok","content":{"application/json":{"schema":{"type":"object","properties":{"old":{"type":"string","deprecated":true}}}}}}},"schemas":{"S":{"type":"object","properties":{"gone":{"type":"string","deprecated":true}},"example":{"deprecated":true}}}}}
+EOF2
+if (cd "$TMP/inline" && node "$GUIDE" facts > /dev/null 2>&1) \
+  && grep -qF 'Marks inside schemas (fields, values): 5, in `makeA` (2), `a.made` (1), `Ok` (1), `S` (1).' "$TMP/inline/guide-work/spec-facts.md"; then
+  pass "facts counts deprecated marks in schemas written in place, a shared schema once, and none in example data"
+else
+  fail "facts miscounts the deprecated marks of schemas written in place:"; cat "$TMP/inline/guide-work/spec-facts.md" 2> /dev/null || true
+fi
+
 if grep -qF 'several servers and has no `x-server-configuration`' "$EXAMPLE/guide-work/spec-facts.md"; then
   pass "facts warns when several servers come without environments"
 else

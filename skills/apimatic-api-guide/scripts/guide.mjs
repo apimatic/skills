@@ -513,14 +513,37 @@ function cmdFacts(prj) {
     const deprecated = ops.filter((o) => o.op.deprecated === true);
     const deprecatedParams = ops.reduce((n, o) => n + params(o).filter((p) => p.deprecated === true).length, 0);
     let marks = 0; const markedSchemas = new Map();
+    // A schema, without following references, so that a shared one counts once. A field may have any name ("default",
+    // "example"), so the names under `properties` are not read as keywords; example data and allowed values are not schemas.
     const visit = (v, top) => {
       if (!v || typeof v !== 'object') return;
       if (Array.isArray(v)) { v.forEach((e) => visit(e, top)); return; }
       for (const [k, val] of Object.entries(v)) {
+        if (['example', 'examples', 'default', 'enum', 'const'].includes(k)) continue;
+        if (['properties', 'patternProperties'].includes(k) && val && typeof val === 'object') { for (const field of Object.values(val)) visit(field, top); continue; }
         if ((k === 'deprecated' && val === true) || (/^x-.*deprecat/i.test(k) && val && (!Array.isArray(val) || val.length))) { marks++; if (top) count(markedSchemas, top); } else visit(val, top);
       }
     };
     for (const [name, sch] of Object.entries(doc.components?.schemas || doc.definitions || {})) visit(sch, name);
+    // The schemas written in place: in operations, webhooks and callbacks, and in shared parameters, bodies and responses.
+    const visitIn = (part, top) => {
+      if (!part || typeof part !== 'object' || part.$ref) return;
+      visit(part.schema, top);
+      for (const c of Object.values(part.content || {})) visit(c?.schema, top);
+      for (const h of Object.values(part.headers || {})) visitIn(h, top);
+    };
+    const visitItem = (rawItem, name) => {
+      const item = deref(doc, rawItem) || {};
+      for (const p of item.parameters || []) visitIn(p, name);
+      for (const m of METHODS) {
+        const op = item[m]; if (!op || typeof op !== 'object') continue;
+        const at = op.operationId || name;
+        for (const part of [...(op.parameters || []), op.requestBody, ...Object.values(op.responses || {})]) visitIn(part, at);
+        for (const cb of Object.values(op.callbacks || {})) if (cb && !cb.$ref) for (const [url, it] of Object.entries(cb)) visitItem(it, url);
+      }
+    };
+    for (const items of [doc.paths, doc.webhooks || doc['x-webhooks']]) for (const [name, item] of Object.entries(items || {})) visitItem(item, name);
+    for (const parts of [doc.components?.parameters || doc.parameters, doc.components?.requestBodies, doc.components?.responses || doc.responses, doc.components?.headers]) for (const [name, part] of Object.entries(parts || {})) visitIn(part, name);
     out.push('### Deprecations (items 10.1, 10.2)', '');
     out.push(`- Operations marked deprecated: ${deprecated.length}${deprecated.length ? `: ${deprecated.slice(0, 60).map((o) => `\`${o.name}\``).join(', ')}${deprecated.length > 60 ? ', ...' : ''}` : ''}. Parameters marked deprecated: ${deprecatedParams}. Marks inside schemas (fields, values): ${marks}${marks ? `, in ${top(markedSchemas, 30)}` : ''}.`, '');
 
