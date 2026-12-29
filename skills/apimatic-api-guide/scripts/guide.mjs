@@ -624,6 +624,7 @@ function loadWork(prj) {
   if (isDir(rdir)) for (const f of fs.readdirSync(rdir).filter((x) => x.endsWith('.json')).sort(natural)) {
     try { recipes.push({ at: `recipes/${f}`, id: f.replace(/\.json$/, ''), r: JSON.parse(readText(path.join(rdir, f))) }); } catch (e) { errors.push(`recipes/${f}: not JSON (${e.message})`); }
   }
+  knowCredentials([...records, ...recipes].map((x) => JSON.stringify(x.r)).join('\n'));
   return { records, applies, recipes, errors };
 }
 
@@ -637,10 +638,22 @@ function saveRecords(work) {
 
 const SECRETS = [
   /\b(sk|rk|pk)_live_[A-Za-z0-9]{12,}/, /\bsk_test_[A-Za-z0-9]{20,}/, /\bpdl_(live|sdbx)_apikey_[A-Za-z0-9_]{12,}/, /\bAKIA[0-9A-Z]{16}\b/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bBearer\s+[A-Za-z0-9._~+/-]{24,}=*/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\b(ntn|nrt|secret)_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])[A-Za-z0-9]{20,}/, /\bBearer\s+[A-Za-z0-9._~+/-]{24,}=*/,
   /\b(api[_-]?key|secret|token|password|passwd|authorization)\\?["']?\s*[:=]\s*\\?["'](?=[^"'\\]*\d)(?=[^"'\\]*[A-Za-z])[A-Za-z0-9_\-+/=]{24,}\\?["']/i,
 ];
-const secretIn = (text) => SECRETS.find((re) => re.test(text)) || null;
+// The credential variables the records and recipes name, with their values when this shell has them: a format list never
+// knows every provider. Only names that say they hold a secret count, and only values long and mixed enough not to be a word.
+const CREDENTIALS = new Map();
+function knowCredentials(text) {
+  CREDENTIALS.clear();
+  for (const name of new Set(text.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g) || [])) {
+    const value = (process.env[name] || '').trim();
+    if (!/(^|_)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(_|$)/.test(name) || /(^|_)(PUBLIC|PUBLISHABLE)(_|$)/.test(name)) continue;
+    if (value.length >= 16 && /\d/.test(value) && /[A-Za-z]/.test(value) && !/\s|^[a-z]+:\/\//i.test(value)) CREDENTIALS.set(name, value);
+  }
+}
+// What was found, never the value: a pattern of the list, or the name of the variable.
+const secretIn = (text) => SECRETS.find((re) => re.test(text)) || [...CREDENTIALS].filter(([, value]) => text.includes(value)).map(([name]) => `the value of ${name}`)[0] || null;
 
 function checkSource(s, where, prj, api, errors) {
   const p = (msg) => errors.push(`${where}: ${msg}`);

@@ -253,6 +253,28 @@ expect_check_fails "a changed id" \
   'edit_record access.jsonl 3.4.1 "r.id = \"3.4.7\"; r.item = \"3.1\""'
 expect_check_fails "a record that holds a secret" \
   'edit_record access.jsonl 3.4.1 "r.statement = \"Use the header Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789\""'
+# An edited record is refused anyway until "write" has run, so these look at the message.
+copy_example
+(cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.statement = "The key looks like ntn_" + "4f7Kq2Zx9LmB3vTn8RwYc6Hd"' && node "$GUIDE" check > "$TMP/out.txt" 2>&1) || true
+if grep -qF 'looks like it holds a secret' "$TMP/out.txt"; then
+  pass "check finds a token by its provider's prefix"
+else
+  fail "check misses a token with a provider's prefix:"; cat "$TMP/out.txt"
+fi
+copy_example
+(cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.statement = "The key looks like zq81-made-up-value-5530"' && EXAMPLE_BILLING_API_KEY=zq81-made-up-value-5530 node "$GUIDE" check > "$TMP/out.txt" 2>&1) || true
+if grep -qF 'looks like it holds a secret (the value of EXAMPLE_BILLING_API_KEY)' "$TMP/out.txt" && ! grep -qF 'zq81-made-up-value-5530' "$TMP/out.txt"; then
+  pass "check finds the value of a credential variable the guide names, and prints only the name"
+else
+  fail "check misses the value of a credential variable, or prints it:"; cat "$TMP/out.txt"
+fi
+copy_example
+(cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.conflict = "Keys look like ntn_xxxxxxxxxxxxxxxxxxxxxxxx or secret_your_token_goes_here; the field is secret_access_key_identifier"' && node "$GUIDE" write > /dev/null)
+if (cd "$TMP/p" && EXAMPLE_BILLING_API_KEY=customers EXAMPLE_BILLING_ENV=sandbox UNRELATED_API_KEY=createSubscription1 node "$GUIDE" check > "$TMP/out.txt" 2>&1); then
+  pass "check accepts placeholders, a credential variable that holds a plain word, and variables the guide does not name"
+else
+  fail "check takes a placeholder or a plain word for a secret:"; cat "$TMP/out.txt"
+fi
 expect_check_fails "an item with no answer" \
   'grep -v "\"item\": \"6.2\"" guide-work/applies.jsonl > a.tmp && mv a.tmp guide-work/applies.jsonl'
 expect_check_fails "an unknown item, outside --draft" \
