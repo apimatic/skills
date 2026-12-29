@@ -20,6 +20,7 @@ A recipe takes one user goal from nothing to a result someone can observe. It na
 - A step outside the API (a redirect, a webhook that arrives, an owner's action in the dashboard) is an `action` step, so the order is complete.
 - Mark a call `"mock": false` when the mock server cannot show it: a call that sends values of its own, a step that depends on what an earlier call changed, or the provider doing something on its own. For most create and update calls that is the case.
 - List in `rules` the ids of the business rules of every operation the recipe calls, when `src/rules/` exists, and in `records` the ids of the guide's records whose `scope` names one of those operations. Do not copy their text.
+- A step the goal depends on is not optional. When it needs something the user may not have, such as a public address for a webhook, the recipe asks for that input before anything is created at the provider, and says how to get it. Code may be written first, with a clearly marked placeholder. It does not offer to leave the step out: an agent takes the offer, and the app misses its goal. When the user says it cannot be had, the recipe says what the user then gets instead, and the user agrees to that before the agent goes on.
 - List in `permissions` what the recipe's calls need and also what its scripts and background jobs read.
 - Do not say where the app's files go or in what order to build the app.
 
@@ -33,6 +34,8 @@ Code goes in `src/guide/code/<language>/`, one folder per plugin language (`type
 | `scripts/` | Scripts the agent runs itself: `inspect` (read-only lookups, `whoami` first), `setup`, `seed`, `status`, `usage`, scheduled jobs | Print usage with no arguments. Take credentials from the environment. Exit non-zero and print the provider's code and request id on failure. Never print a secret |
 | `tests/` | Tests and their fixtures (under `tests/fixtures/`) | Run with no credentials |
 
+Before you write a file, read the business rules of every operation it calls (`src/rules/`, when it exists) and the guide's records whose `scope` names one of them. Such a rule can change what a call returns without any error: a list that leaves out fields unless it is asked for them looks right in every test that reads only the names.
+
 Rules for every code file:
 
 - **Its first lines hold `purpose:`** in a comment, one line saying what the file is for. `assemble` lists the file in the guide skill with that line.
@@ -45,7 +48,17 @@ Rules for every code file:
 
 1. **Type-check** all files of a language together, with the strictest settings of its compiler or type checker, in a clean project that holds only the SDK (the one the plugin bundles under `sdk/`, or the published package its getting-started skill names) and the packages the records name.
 2. **Run the tests.**
-3. **Run each recipe in the sandbox**, when a credential exists, with the scripts and templates as written. Record what it showed as `live` sources.
+3. **Run each recipe in the sandbox**, when a credential exists, with the scripts and templates as written. Record what it showed as `live` sources. Where the app keeps or shows objects from a list, read a few of them alone too and compare every field the app uses: when the list lacks a value, ask the list for it, or read the object alone when the list cannot give it.
+4. **Test the hard cases below** that can happen in this code, before the review and not after it.
+
+| Case | What must hold |
+|---|---|
+| The user disconnects, cancels or signs out while a call is running | The late answer writes nothing back: no token, no access |
+| Two users act on the same object at the provider, or connect the same account | Neither sees or changes what is only the other's |
+| One item of a list or a batch cannot be read | The others are kept, and the bad one is reported |
+| The first items of a queue fail every time | The later ones still get their turn |
+| The same event or request arrives twice, or an older one arrives last | The result is the same as with one, and the newest state stays |
+| The process stops between a call and saving its result | The next start neither repeats the effect nor loses it |
 
 A file that fails a check is fixed or removed before `assemble`.
 
