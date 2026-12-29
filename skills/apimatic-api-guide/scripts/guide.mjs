@@ -502,11 +502,16 @@ function cmdFacts(prj) {
     const versioned = new Map();
     for (const o of ops) { const m = o.route.match(/\/v(\d+(?:\.\d+)?)(\/|$)/i); if (m) count(versioned, `v${m[1]}`); }
     const params = (o) => [...(o.item.parameters || []), ...(o.op.parameters || [])].map((p) => deref(doc, p)).filter(Boolean);
+    // Names that mean paging wherever they stand, and names that mean it only in a query or beside one of the first.
+    const snake = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toLowerCase();
+    const pagingName = (name) => /(^|_)cursor(_|$)|^((next_)?page|next|continuation)_token$|^(starting_after|ending_before)$/.test(snake(name));
+    const pageSizeName = (name) => /^(page_size|per_page)$/.test(snake(name));
+    const maybePaging = (name) => /^(limit|offset|page|per_?page|page_?size|page_?number|cursor|after|before|starting_?after|ending_?before|next|next_?token|page_?token|skip|top|max_?results|count|order_?by|sort)$/i.test(name);
     const versionHeaders = new Map(); const idemHeaders = new Map(); const pageParams = new Map();
     for (const o of ops) for (const p of params(o)) {
       if (p.in === 'header' && /version/i.test(p.name)) count(versionHeaders, p.name);
       if (p.in === 'header' && /idempot/i.test(p.name)) count(idemHeaders, p.name);
-      if (p.in === 'query' && /^(limit|offset|page|per_?page|page_?size|page_?number|cursor|after|before|starting_?after|ending_?before|next|next_?token|page_?token|skip|top|max_?results|count|order_?by|sort)$/i.test(p.name)) count(pageParams, p.name);
+      if (p.in === 'query' && (maybePaging(p.name) || pagingName(p.name))) count(pageParams, p.name);
     }
     out.push(`- Version in the path: ${top(versioned)}. Version headers: ${top(versionHeaders)}.`, '');
 
@@ -549,6 +554,23 @@ function cmdFacts(prj) {
 
     out.push('### Lists and paging (item 6.2)', '');
     out.push(`- Query parameters that look like paging or ordering, with the number of operations that take them: ${top(pageParams, 20)}.`);
+    // Paging sent in the request body: the body's own fields, and those of an object named for it (`pagination.cursor`).
+    const bodyPaging = new Map();
+    for (const o of ops) {
+      const fields = new Map();
+      const read = (node, prefix, above) => {
+        const n = deref(doc, node); if (!n || typeof n !== 'object' || above.has(n)) return;
+        const here = new Set(above).add(n);
+        for (const [k, raw] of Object.entries(n.properties || {})) { const f = deref(doc, raw) || {}; fields.set(prefix + k, [k, f]); if (!prefix && /^(page|paging|pagination)$/i.test(k)) read(f, `${k}.`, here); }
+        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of n[key] || []) read(sub, prefix, here);
+      };
+      for (const c of Object.values(deref(doc, o.op.requestBody)?.content || {})) read(c?.schema, '', new Set());
+      for (const p of params(o)) if (p.in === 'body') read(p.schema, '', new Set());
+      const isNumber = (f) => [f.type].flat().some((t) => t === 'integer' || t === 'number');
+      if (![...fields.values()].some(([k, f]) => pagingName(k) || (pageSizeName(k) && isNumber(f)))) continue;
+      for (const [name, [k]] of fields) if (pagingName(k) || maybePaging(k)) count(bodyPaging, name);
+    }
+    if (bodyPaging.size) out.push(`- Fields of a request body that look like paging or ordering, with the number of operations that take them: ${top(bodyPaging, 20)}.`);
     const xPage = ops.filter((o) => Object.keys(o.op).some((k) => /^x-.*pag/i.test(k))).length;
     if (xPage) out.push(`- ${plural(xPage, 'operation')} carry a pagination extension.`);
     out.push('');

@@ -184,6 +184,18 @@ else
   fail "facts miscounts the deprecated marks of schemas written in place:"; cat "$TMP/inline/guide-work/spec-facts.md" 2> /dev/null || true
 fi
 
+mkdir -p "$TMP/paging/src/spec"
+cat > "$TMP/paging/src/spec/api.json" <<'EOF2'
+{"openapi":"3.1.0","info":{"title":"P","version":"1"},"paths":{"/a":{"get":{"operationId":"listA","parameters":[{"name":"startCursor","in":"query","schema":{"type":"string"}},{"name":"limit","in":"query","schema":{"type":"integer"}},{"name":"token","in":"query","schema":{"type":"string"}}],"responses":{"200":{"description":"ok"}}}},"/search":{"post":{"operationId":"search","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"start_cursor":{"type":"string"},"sort":{"type":"string"},"query":{"type":"string"}}}}}},"responses":{"200":{"description":"ok"}}}},"/query":{"post":{"operationId":"query","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"pagination":{"type":"object","properties":{"cursor":{"type":"string"},"limit":{"type":"integer"}}}}}}}},"responses":{"200":{"description":"ok"}}}},"/print":{"post":{"operationId":"print","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"page_size":{"type":"string"},"count":{"type":"integer"},"before":{"type":"string"}}}}}},"responses":{"200":{"description":"ok"}}}},"/rules":{"post":{"operationId":"makeRule","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"limit":{"type":"integer"},"after":{"type":"string"},"sort":{"type":"string"}}}}}},"responses":{"200":{"description":"ok"}}}}}}
+EOF2
+if (cd "$TMP/paging" && node "$GUIDE" facts > /dev/null 2>&1) \
+  && grep -qF 'that take them: `limit` (1), `startCursor` (1).' "$TMP/paging/guide-work/spec-facts.md" \
+  && grep -qF 'Fields of a request body that look like paging or ordering, with the number of operations that take them: `pagination.cursor` (1), `pagination.limit` (1), `sort` (1), `start_cursor` (1).' "$TMP/paging/guide-work/spec-facts.md"; then
+  pass "facts finds a cursor by any common name and paging in a request body, and leaves out a paper size and a limit that is no paging"
+else
+  fail "facts misses paging or takes other fields for it:"; cat "$TMP/paging/guide-work/spec-facts.md" 2> /dev/null || true
+fi
+
 if grep -qF 'several servers and has no `x-server-configuration`' "$EXAMPLE/guide-work/spec-facts.md"; then
   pass "facts warns when several servers come without environments"
 else
