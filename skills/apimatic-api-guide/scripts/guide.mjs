@@ -63,11 +63,11 @@ const ITEMS = [
   ['7.7', 'Gate features by plan or role', 'data.md', 'data from this API decides what a user may do'],
   ['7.8', 'Reuse working code', 'working-rules.md', 'always', 'the code folder of each language'],
   ['7.9', 'Go beyond the first use case', 'decide.md', 'always'],
-  ['8.1', 'Use valid test data', 'testing.md', 'the API has a sandbox or a test mode'],
+  ['8.1', 'Use valid test data', 'testing.md', 'the API has a sandbox or a test mode, or a workspace made for testing takes its place'],
   ['8.2', 'Trigger events on demand', 'testing.md', 'item 7.2 applies'],
   ['8.3', 'Write automated tests', 'testing.md', 'always'],
-  ['8.4', 'Try a real call', 'testing.md', 'a sandbox or trial account exists'],
-  ['9.1', 'Switch to live keys safely', 'go-live.md', 'the API has more than one environment or any approval step'],
+  ['8.4', 'Try a real call', 'testing.md', 'a sandbox, a trial account or a workspace made for testing exists'],
+  ['9.1', 'Switch to live keys safely', 'go-live.md', 'the API has more than one environment, a test workspace takes the place of one, or there is an approval step'],
   ['9.2', 'Production variables and domains', 'go-live.md', 'always'],
   ['9.3', 'Pass provider review', 'go-live.md', 'the provider reviews anything before production use'],
   ['10.1', 'Notice changes and deprecations', 'operate.md', 'always'],
@@ -537,8 +537,11 @@ function cmdFacts(prj) {
       for (const c of Object.values(part.content || {})) visit(c?.schema, top);
       for (const h of Object.values(part.headers || {})) visitIn(h, top);
     };
+    const visited = new Set(); // a path item can be shared, and a callback can lead back to its own path
     const visitItem = (rawItem, name) => {
-      const item = deref(doc, rawItem) || {};
+      const item = deref(doc, rawItem);
+      if (!item || typeof item !== 'object' || visited.has(item)) return;
+      visited.add(item);
       for (const p of item.parameters || []) visitIn(p, name);
       for (const m of METHODS) {
         const op = item[m]; if (!op || typeof op !== 'object') continue;
@@ -562,12 +565,14 @@ function cmdFacts(prj) {
         const n = deref(doc, node); if (!n || typeof n !== 'object' || above.has(n)) return;
         const here = new Set(above).add(n);
         for (const [k, raw] of Object.entries(n.properties || {})) { const f = deref(doc, raw) || {}; fields.set(prefix + k, [k, f]); if (!prefix && /^(page|paging|pagination)$/i.test(k)) read(f, `${k}.`, here); }
-        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of n[key] || []) read(sub, prefix, here);
+        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of Array.isArray(n[key]) ? n[key] : []) read(sub, prefix, here);
       };
       for (const c of Object.values(deref(doc, o.op.requestBody)?.content || {})) read(c?.schema, '', new Set());
-      for (const p of params(o)) if (p.in === 'body') read(p.schema, '', new Set());
+      for (const p of params(o)) if (p.in === 'body') read(p.schema, '', new Set()); else if (p.in === 'formData') fields.set(p.name, [p.name, p]);
       const isNumber = (f) => [f.type].flat().some((t) => t === 'integer' || t === 'number');
-      if (![...fields.values()].some(([k, f]) => pagingName(k) || (pageSizeName(k) && isNumber(f)))) continue;
+      const has = (re) => [...fields.values()].some(([k, f]) => re.test(snake(k)) && isNumber(f));
+      const inPagingObject = [...fields].some(([name, [k]]) => name !== k && maybePaging(k));
+      if (!inPagingObject && !(has(/^limit$/) && has(/^(offset|page)$/)) && ![...fields.values()].some(([k, f]) => pagingName(k) || (pageSizeName(k) && isNumber(f)))) continue;
       for (const [name, [k]] of fields) if (pagingName(k) || maybePaging(k)) count(bodyPaging, name);
     }
     if (bodyPaging.size) out.push(`- Fields of a request body that look like paging or ordering, with the number of operations that take them: ${top(bodyPaging, 20)}.`);
@@ -611,7 +616,7 @@ function cmdFacts(prj) {
         const n = deref(doc, node); if (!n || typeof n !== 'object' || above.has(n) || depth > 12 || found.size >= 200) return;
         const here = new Set(above).add(n);
         for (const [k, prop] of Object.entries(n.properties || {})) { const d = deref(doc, prop); if (d && typeof d === 'object') { const name = at ? `${at}.${k}` : k; if (d.default !== undefined) found.add(name); walk(d, here, name, depth + 1); } }
-        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of n[key] || []) walk(sub, here, at, depth + 1);
+        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of Array.isArray(n[key]) ? n[key] : []) walk(sub, here, at, depth + 1);
         if (n.items) walk(n.items, here, `${at}[]`, depth + 1);
       };
       for (const c of Object.values(deref(doc, o.op.requestBody)?.content || {})) walk(c?.schema, new Set(), '', 0);
@@ -669,7 +674,8 @@ function loadWork(prj) {
   if (isDir(rdir)) for (const f of fs.readdirSync(rdir).filter((x) => x.endsWith('.json')).sort(natural)) {
     try { recipes.push({ at: `recipes/${f}`, id: f.replace(/\.json$/, ''), r: JSON.parse(readText(path.join(rdir, f))) }); } catch (e) { errors.push(`recipes/${f}: not JSON (${e.message})`); }
   }
-  knowCredentials([...records, ...recipes].map((x) => JSON.stringify(x.r)).join('\n'));
+  const plan = path.join(prj.work, 'plan.md');
+  knowCredentials([...[...records, ...recipes].map((x) => JSON.stringify(x.r)), isFile(plan) ? readText(plan) : ''].join('\n'));
   return { records, applies, recipes, errors };
 }
 
@@ -686,19 +692,19 @@ const SECRETS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\b(ntn|nrt|secret)_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])[A-Za-z0-9]{20,}/, /\bBearer\s+[A-Za-z0-9._~+/-]{24,}=*/,
   /\b(api[_-]?key|secret|token|password|passwd|authorization)\\?["']?\s*[:=]\s*\\?["'](?=[^"'\\]*\d)(?=[^"'\\]*[A-Za-z])[A-Za-z0-9_\-+/=]{24,}\\?["']/i,
 ];
-// The credential variables the records and recipes name, with their values when this shell has them: a format list never
-// knows every provider. Only names that say they hold a secret count, and only values long and mixed enough not to be a word.
+// The credential variables the plan, the records and the recipes name, with their values when this shell has them: a format list never
+// knows every provider. Only names that end in a word for a secret count (not TOKEN_URL), and only values long and mixed enough not to be a word.
 const CREDENTIALS = new Map();
 function knowCredentials(text) {
   CREDENTIALS.clear();
   for (const name of new Set(text.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g) || [])) {
     const value = (process.env[name] || '').trim();
-    if (!/(^|_)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(_|$)/.test(name) || /(^|_)(PUBLIC|PUBLISHABLE)(_|$)/.test(name)) continue;
+    if (!/_(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(_(TEST|SANDBOX|DEV|STAGING|LIVE|PROD|PRODUCTION|\d+))?$/.test(name) || /(^|_)(PUBLIC|PUBLISHABLE)(_|$)/.test(name)) continue;
     if (value.length >= 16 && /\d/.test(value) && /[A-Za-z]/.test(value) && !/\s|^[a-z]+:\/\//i.test(value)) CREDENTIALS.set(name, value);
   }
 }
 // What was found, never the value: a pattern of the list, or the name of the variable.
-const secretIn = (text) => SECRETS.find((re) => re.test(text)) || [...CREDENTIALS].filter(([, value]) => text.includes(value)).map(([name]) => `the value of ${name}`)[0] || null;
+const secretIn = (text) => SECRETS.find((re) => re.test(text)) || [...CREDENTIALS].filter(([, value]) => text.includes(value)).map(([name]) => `the value of ${name}; if that is a fixed test credential, unset the variable in this shell`)[0] || null;
 
 function checkSource(s, where, prj, api, errors) {
   const p = (msg) => errors.push(`${where}: ${msg}`);

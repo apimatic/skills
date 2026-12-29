@@ -196,6 +196,26 @@ else
   fail "facts misses paging or takes other fields for it:"; cat "$TMP/paging/guide-work/spec-facts.md" 2> /dev/null || true
 fi
 
+mkdir -p "$TMP/odd/src/spec"
+cat > "$TMP/odd/src/spec/api.json" <<'EOF2'
+{"openapi":"3.1.0","info":{"title":"O","version":"1"},"paths":{"/a":{"post":{"operationId":"makeA","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"old":{"type":"string","deprecated":true}},"allOf":{}}}}},"callbacks":{"done":{"{$request.body#/url}":{"$ref":"#/paths/~1a"}}},"responses":{"200":{"description":"ok"}}}},"/b":{"$ref":"#/components/pathItems/B"},"/c":{"$ref":"#/components/pathItems/B"},"/find":{"post":{"operationId":"find","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"offset":{"type":"integer"},"limit":{"type":"integer"}}}}}},"responses":{"200":{"description":"ok"}}}}},"components":{"pathItems":{"B":{"post":{"operationId":"makeB","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"old":{"type":"string","deprecated":true}}}}}},"responses":{"200":{"description":"ok"}}}}}}}
+EOF2
+if (cd "$TMP/odd" && node "$GUIDE" facts > "$TMP/out.txt" 2>&1) && grep -qF 'Marks inside schemas (fields, values): 2,' "$TMP/odd/guide-work/spec-facts.md" && grep -qF 'take them: `limit` (1), `offset` (1).' "$TMP/odd/guide-work/spec-facts.md"; then
+  pass "facts ends on a callback that leads back to its path and on a malformed allOf, counts a shared path once, and finds limit with offset in a body"
+else
+  fail "facts fails on a callback cycle, a malformed allOf, a shared path or limit with offset:"; cat "$TMP/out.txt"
+fi
+
+mkdir -p "$TMP/form/src/spec"
+cat > "$TMP/form/src/spec/api.json" <<'EOF2'
+{"swagger":"2.0","info":{"title":"S","version":"1"},"paths":{"/find":{"post":{"operationId":"find","parameters":[{"name":"cursor","in":"formData","type":"string"},{"name":"limit","in":"formData","type":"integer"}],"responses":{"200":{"description":"ok"}}}}}}
+EOF2
+if (cd "$TMP/form" && node "$GUIDE" facts > "$TMP/out.txt" 2>&1) && grep -qF 'take them: `cursor` (1), `limit` (1).' "$TMP/form/guide-work/spec-facts.md"; then
+  pass "facts finds paging in the form fields of a Swagger 2 definition"
+else
+  fail "facts misses paging in form fields:"; cat "$TMP/out.txt"
+fi
+
 if grep -qF 'several servers and has no `x-server-configuration`' "$EXAMPLE/guide-work/spec-facts.md"; then
   pass "facts warns when several servers come without environments"
 else
@@ -286,17 +306,24 @@ else
 fi
 copy_example
 (cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.statement = "The key looks like zq81-made-up-value-5530"' && EXAMPLE_BILLING_API_KEY=zq81-made-up-value-5530 node "$GUIDE" check > "$TMP/out.txt" 2>&1) || true
-if grep -qF 'looks like it holds a secret (the value of EXAMPLE_BILLING_API_KEY)' "$TMP/out.txt" && ! grep -qF 'zq81-made-up-value-5530' "$TMP/out.txt"; then
+if grep -qF 'looks like it holds a secret (the value of EXAMPLE_BILLING_API_KEY;' "$TMP/out.txt" && ! grep -qF 'zq81-made-up-value-5530' "$TMP/out.txt"; then
   pass "check finds the value of a credential variable the guide names, and prints only the name"
 else
   fail "check misses the value of a credential variable, or prints it:"; cat "$TMP/out.txt"
 fi
 copy_example
-(cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.conflict = "Keys look like ntn_xxxxxxxxxxxxxxxxxxxxxxxx or secret_your_token_goes_here; the field is secret_access_key_identifier"' && node "$GUIDE" write > /dev/null)
-if (cd "$TMP/p" && EXAMPLE_BILLING_API_KEY=customers EXAMPLE_BILLING_ENV=sandbox UNRELATED_API_KEY=createSubscription1 node "$GUIDE" check > "$TMP/out.txt" 2>&1); then
-  pass "check accepts placeholders, a credential variable that holds a plain word, and variables the guide does not name"
+(cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.conflict = "Keys look like ntn_xxxxxxxxxxxxxxxxxxxxxxxx or secret_your_token_goes_here; the field is secret_access_key_identifier, the host auth2.example-billing.com, the id acct-1234567890-main, and EXAMPLE_TOKEN_HOST names the host"' && node "$GUIDE" write > /dev/null)
+if (cd "$TMP/p" && EXAMPLE_BILLING_API_KEY=customers EXAMPLE_BILLING_ENV=sandbox EXAMPLE_TOKEN_HOST=auth2.example-billing.com UNRELATED_API_KEY=acct-1234567890-main node "$GUIDE" check > "$TMP/out.txt" 2>&1); then
+  pass "check accepts placeholders, a credential variable that holds a plain word, a variable that holds a host, and variables the guide does not name"
 else
-  fail "check takes a placeholder or a plain word for a secret:"; cat "$TMP/out.txt"
+  fail "check takes a placeholder, a plain word or a host for a secret:"; cat "$TMP/out.txt"
+fi
+echo 'The sandbox key is in BILLING_KEY_SANDBOX.' >> "$TMP/p/guide-work/plan.md"
+(cd "$TMP/p" && BILLING_KEY_SANDBOX=acct-1234567890-main node "$GUIDE" check > "$TMP/out.txt" 2>&1) || true
+if grep -qF 'the value of BILLING_KEY_SANDBOX' "$TMP/out.txt"; then
+  pass "check finds the value of a credential variable only the plan names"
+else
+  fail "check misses a credential variable the plan names:"; cat "$TMP/out.txt"
 fi
 expect_check_fails "an item with no answer" \
   'grep -v "\"item\": \"6.2\"" guide-work/applies.jsonl > a.tmp && mv a.tmp guide-work/applies.jsonl'
