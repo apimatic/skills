@@ -104,7 +104,7 @@ Run `node <skill-dir>/scripts/guide.mjs facts` and read `guide-work/spec-facts.m
 
 ### Step 3: Check the SDK before you rely on it
 
-Follow `references/sdk-check.md`. Pass every webhook example of the definition through the SDK's event parser, and check that the SDK can select each environment. With a sandbox credential, call every read operation once through the SDK and pass the account's past events through its parser. Each answer or event the SDK cannot read is a fault of the definition: fix it as that file says, and regenerate, before you collect a single fact.
+Follow `references/sdk-check.md`. Pass every webhook example of the definition through the SDK's event parser, and check that the SDK can select each environment. With a sandbox credential, call every read operation once through the SDK and pass the account's past events through its parser. Settle each answer or event the SDK cannot read as that file says before you collect a single fact.
 
 ### Step 4: Answer every item
 
