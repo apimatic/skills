@@ -37,6 +37,8 @@ Pricing and terms change. Give each such record's `read` date, and never round o
 
 A sandbox call can confirm a stated fact (`both`) or show one no source states (`observed`), such as a field that is null in practice or the format of an id.
 
+- **"The sandbox"** in these files is the place where a call can do no harm. Many APIs have none by that name. Then it is an account, workspace or project made for testing, which holds nothing real and reaches no real person, and which its owner has agreed to use. It may run on the production host, but only when a call there moves no money, costs nothing and has no effect outside it: an empty live account that can charge a card or send a message is production. So is any account that holds real data, or whose owner has not agreed.
+- Write `environment` as one of `sandbox` (a separate environment of the provider), `test mode` (one host, and the key selects test or live), `test workspace` (an account, workspace or project made for testing) or `production`. Older records may use other words; they stay valid.
 - Use the sandbox only. A call to production needs the user's explicit yes for that call, and the record names them in `approved_by`.
 - Take the credential from the environment variable the user named. Never ask for its value, print it, or write it to a file.
 - Make calls through the SDK, with a script under `src/guide/code/<language>/scripts/` or a throw-away script in `guide-work/`.

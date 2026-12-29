@@ -92,7 +92,7 @@ Keep `guide-work/`: the records are the source of `src/guide/`, and the next run
 4. Ask the user once, in one message:
    - which plugin languages get code (default: all of them);
    - which hosts get adapters (default: the list in `references/adapters.md`);
-   - whether a sandbox credential is available, and the name of the environment variable that holds it;
+   - whether there is a sandbox credential, and the name of the environment variable that holds it; without one, whether there is a test account whose owner agrees to its use;
    - who answers questions for the provider;
    - the goals their users most want, if they already know.
 5. If a sandbox variable was named, check that your shell can see it, without printing it: `node -e "process.exit(process.env.<NAME> ? 0 : 1)"`. If it cannot, follow *live* in `references/sources.md`: a session that is already running does not see a variable set in another window. Never accept the value in the chat.

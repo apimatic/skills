@@ -20,7 +20,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always.
 - **Variants:** compile or type-check against the typed SDK; validate a value against the SDK's model at run time; send the call to the mock server and read its mismatch report; a validator the provider publishes.
-- **Must state:** the order of the checks (type-check, then the tests, then the sandbox); a command only where the SDK skills do not already give it.
+- **Must state:** the order of the checks (type-check, then the tests, then the sandbox, or the mock server when there is none); a command only where the SDK skills do not already give it.
 - **Sources:** sdk, authored.
 - **Done when:** the checks run on a clean copy of one template.
 
@@ -36,7 +36,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always.
 - **Variants:** the bare resource; an envelope with data and metadata; a list envelope; a union chosen by a discriminator; errors inside a 200 body; no body; a file or a stream; a job handle to poll.
-- **Must state:** the envelope's fields and where the SDK exposes them; fields that are null or absent in practice (found by the read sweep of `sdk-check.md`); money units; date and time format and zone; id formats; for a file the API produces (a report or an export), its format and columns; what the app does with a value the SDK cannot place, such as an unknown enum value.
+- **Must state:** the envelope's fields and where the SDK exposes them; fields that are null or absent in practice (found by the read sweep of `sdk-check.md`); units of amounts and sizes (money, bytes, durations), when the API has them; text or lists the answer cuts short, how to tell, and how to read the rest; date and time format and zone; id formats; for a file the API produces (a report or an export), its format and columns; what the app does with a value the SDK cannot place, such as an unknown enum value.
 - **Sources:** spec, sdk, live, docs.
 - **Done when:** each "null in practice" claim has a `live` source.
 
@@ -60,7 +60,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** always. When the provider documents no limit, one record says so.
 - **Variants:** not documented; a fixed window per key; limits per group of endpoints; limits per address or per resource; a concurrency limit; a quota per day or month; a cost in points per call.
-- **Must state:** the numbers, their unit and what they count per (key, account, address); the response headers; the status and body when exceeded, and how long to wait; what the SDK retries by default, and what the app must change; response times the provider states, the operations that are slow, and the timeout to set; differences in the sandbox.
+- **Must state:** the numbers, their unit and what they count per (key, account, address); the response headers; the status and body when exceeded, and how long to wait; what the SDK retries by default, and what the app must change; response times the provider states, the operations that are slow, and the timeout to set; differences in the sandbox, or that a test workspace has the limits of production and shares them with other apps, when a source says so.
 - **Sources:** docs or web, sdk (the retry settings), live.
 - **Done when:** the SDK's default retry statuses are compared with the provider's guidance, and each difference is a record.
 
@@ -84,6 +84,6 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 
 - **Applies when:** two callers can change one resource, events can arrive out of order, or the app runs more than one instance.
 - **Variants:** none known; version checks that answer 409 or 412; provider locks that refuse a second change in progress; an update that replaces a whole list, so two writers overwrite each other; events delivered twice or out of order; reads that lag behind writes; scheduled jobs run by several instances.
-- **Must state:** the operations that can conflict and the status returned; the pattern for each (re-read and retry, newest timestamp wins, lease a job); which jobs are safe on several instances; what keeps a user from doing the same one-time or paid action twice (a second purchase of the same thing, a second sign-up), and what happens to a session that is still open when the first one completes.
+- **Must state:** the operations that can conflict and the status returned; the pattern for each (re-read and retry, newest timestamp wins, lease a job); which jobs are safe on several instances; what keeps a user from doing the same one-time or paid action twice (a second purchase of the same thing, a second sign-up, the same page created twice), and what happens to a session that is still open when the first one completes; what a call that is still running may write after the user has disconnected or cancelled.
 - **Sources:** docs, live, authored.
 - **Done when:** every scheduled job in a script or template says whether two copies may run.
