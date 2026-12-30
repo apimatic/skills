@@ -80,6 +80,7 @@ Read `records.md` first. A fact about one operation is a business rule and belon
 - **Applies when:** the app reads the same data more than once per user action, calls are limited or billed, or an open page follows changes.
 - **Variants:** no cache; a short lifetime for catalog-like reads; a local copy kept current by webhooks; conditional reads with an ETag.
 - **Must state, per class of data:** its source of truth; the longest it may be out of date; what invalidates it; what is never cached.
+- **Must state, for a page that lists every object of a kind** (all customers, all orders; owners ask for one even when no recipe has it): the full read, repeated at every start and once a day, and the events that keep the list complete in between, also for objects made outside the app.
 - **Must state, when an open page follows changes** (mostly a `pattern`): that the page loads the current state again after its connection was lost; that a failed or partial refresh removes nothing and says how old the data is, while a complete one, a stated deletion or a loss of access does remove; that data kept this way grants no access (7.7); that the page says "live" only while updates do arrive, and how the app can tell.
 - **Sources:** authored, docs.
 - **Done when:** every read in a recipe falls in one class.

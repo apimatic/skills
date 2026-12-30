@@ -24,7 +24,7 @@ The guide does not tell an app where its files go or in which order to build the
 
 - **Applies when:** always.
 - **Variants:** rules taken from the provider's docs; rules learned from test runs; rules that protect a template.
-- **Must state:** one record per rule: do or do not, and the reason; for the most common mistakes, `fields.wrong_example` and `fields.right_example`. Keep the list short: it is repeated in every guide skill, where it wins over other text.
+- **Must state:** one record per rule: do or do not, and the reason; for the most common mistakes, `fields.wrong_example` and `fields.right_example`. Two rules are always among them: copy the templates instead of writing that code again, and the hard cases to try in the finished app, each with the result it must have. Among these, where they can happen: a cancel button that works and stops every later charge, also with an open bill, a planned change or an end date far ahead; a failed renewal paid with a new card, which then also pays the next one; a lost dispute, which comes off every total; a price archived at the provider; the full list of 6.6. Keep the list short: it is repeated in every guide skill, where it wins over other text.
 - **Sources:** docs, live, authored.
 - **Done when:** no rule contradicts a business rule, and each rule from a test run has a `live` source.
 

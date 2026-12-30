@@ -50,7 +50,7 @@ Rules for every code file:
 1. **Type-check** all files of a language together, with the strictest settings of its compiler or type checker, in a clean project that holds only the SDK (the one the plugin bundles under `sdk/`, or the published package its getting-started skill names) and the packages the records name.
 2. **Run the tests.**
 3. **Run each recipe in the sandbox**, when a credential exists, with the scripts and templates as written. Record what it showed as `live` sources. Where the app keeps or shows objects from a list, read a few of them alone too and compare every field the app uses: when the list lacks a value, ask the list for it, or read the object alone when the list cannot give it.
-4. **Test the hard cases below** that can happen in this code, before the review and not after it.
+4. **Test the hard cases below** that can happen in this code, before the review and not after it. Take each fix out once: a test must fail.
 
 | Case | What must hold |
 |---|---|
@@ -65,6 +65,8 @@ Rules for every code file:
 | Many changes arrive at once while a user saves | The save does not wait for them |
 | A refresh fails, or the page was disconnected | What was shown stays, and the page then loads the current state |
 | Somebody loses access to the app with a page open | The app refuses the next request, update and file; a link of the provider already handed out ends when it expires, and the guide says when |
+| The owner archives or replaces, at the provider, an object the app finds by a key (a price) | It is no longer offered, everything else goes on, and the owner is told which key is missing |
+| A first payment takes days, or fails later | Nothing opens before it arrived, and the user can start again, also with another choice |
 
 A file that fails a check is fixed or removed before `assemble`.
 

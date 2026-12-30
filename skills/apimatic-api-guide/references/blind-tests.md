@@ -67,6 +67,10 @@ Recipes do not exercise every part of the guide, so a fresh agent with the plugi
 
 One fresh session may take all the questions, one after another.
 
+## A whole app
+
+Recipe runs can pass while the apps built from them fail. So one more fresh agent gets the request for a whole app that joins the recipes and has pages of its own, and somebody who wrote none of the guide tries the hard cases of `recipes-and-code.md` and of item 11.4 on it. Trace each fault as below. The run needs no line in `blind-tests.jsonl`.
+
 ## When a run fails
 
 1. Trace each finding to what misled the agent: a record, a recipe step, a template, a `purpose:` line, a skill description, or something no item asked for.
