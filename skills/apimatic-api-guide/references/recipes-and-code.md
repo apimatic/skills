@@ -65,6 +65,7 @@ Rules for every code file:
 | A later part of a long save fails, or the page is reloaded during it | A new try adds only the missing parts, or starts again after an undo |
 | One part of a long job is refused for too many requests | The job waits and goes on, and no finished part is made again |
 | A long text with wrapped lines, abbreviations and emoji is sent in parts | The parts together are the whole text, and none ends inside a character, or inside a sentence that fits in one part |
+| A user changes the text or an option after a file was made from it, or reloads while parts are missing | The old file keeps the text and options it was made from, and the page says what is missing |
 | A user changes one field twice, and the first call is retried | The second choice stays |
 | Many changes arrive at once while a user saves | The save does not wait for them |
 | A refresh fails, or the page was disconnected | What was shown stays, and the page then loads the current state |
