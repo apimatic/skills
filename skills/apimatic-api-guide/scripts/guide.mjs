@@ -1589,7 +1589,9 @@ function languageSkill(prj, api, work, rendered, lang, slug) {
   const out = ['---', `name: ${JSON.stringify(name)}`, `description: ${JSON.stringify(description)}`, '---', '', `# ${api.title} guide (${L})`, '',
     `This skill holds the code. The facts are in \`<plugin-root>/api-guide/\` (the plugin root is the directory holding \`skills/\`): read \`api-guide/index.md\` before any other file there, a recipe included, then only the files of the stage the work is in. It is the one place that says which file holds which fact: a long part is split over several files, and the names alone do not show it. \`${lang}-integrate-${slug}\` stays the SDK workflow, and every call goes through the SDK.`, ''];
   if (work.recipes.length) out.push('## Goals and recipes', '', 'Read `api-guide/index.md` first, then the recipe of the goal.', '', ...mdTable(['Goal', 'Built', 'Recipe'], work.recipes.map((x) => [x.r.goal, x.r.default ? 'by default' : 'on request', `\`api-guide/recipes/${x.id}.md\``])), '');
-  const section = (title, id, intro) => { const rs = recs(id); if (rs.length) out.push(`## ${title}`, '', ...(intro ? [intro, ''] : []), ...rs.map((r, k) => `${k + 1}. ${sentence(r.statement)}`), ''); };
+  // Only the statement is shown here. A record with a table (the cases to try, say) names the file that holds it.
+  const seeTable = (r) => { if (!Object.entries(r.fields || {}).some(([k, v]) => /(^|_)table$/.test(k) && Array.isArray(v?.columns) && v.rows?.length)) return ''; const f = Object.keys(rendered.files).find((n) => !n.includes('/') && rendered.files[n].includes(`\`${r.id}\`)*`)); return f ? ` The table is in \`api-guide/${f}\`, at \`${r.id}\`: read all of it.` : ''; };
+  const section = (title, id, intro) => { const rs = recs(id); if (rs.length) out.push(`## ${title}`, '', ...(intro ? [intro, ''] : []), ...rs.map((r, k) => `${k + 1}. ${sentence(r.statement)}${seeTable(r)}`), ''); };
   section('Before you start', '11.2', 'Ask the user for these in one message, before creating anything. Fetch everything else yourself.');
   const files = codeFiles(prj, lang);
   for (const d of CODE_FOLDERS) {

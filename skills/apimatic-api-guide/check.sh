@@ -860,6 +860,17 @@ else
   fail "assemble does not change the index skill"
 fi
 
+copy_example
+edit_record working-rules.jsonl 11.4.1 'r.fields = { ...(r.fields || {}), cases_table: { columns: ["Try", "It must"], rows: [["press save twice", "make one entry"]] } }'
+cp -R "$TMP/plugin" "$TMP/plugin-cases"
+if (cd "$TMP/p" && node "$GUIDE" write > "$TMP/out.txt" 2>&1 && node "$GUIDE" assemble --draft --plugin "$TMP/plugin-cases" >> "$TMP/out.txt" 2>&1) \
+  && grep -qE 'The table is in `api-guide/working-rules[^`]*\.md`, at `11\.4\.1`' "$TMP/plugin-cases/skills/typescript/typescript-example-billing-guide/SKILL.md" \
+  && ! grep -qF 'The table is in' "$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md"; then
+  pass "the guide skill says where the table of a rule is, such as the cases to try"
+else
+  fail "the guide skill names a rule with a table and not where the table is:"; tail -5 "$TMP/out.txt"
+fi
+
 cp -R "$TMP/plugin" "$TMP/plugin-first"
 (cd "$EXAMPLE" && node "$GUIDE" assemble --plugin "$TMP/plugin" > /dev/null 2>&1)
 if diff -r "$TMP/plugin-first" "$TMP/plugin" > /dev/null; then
