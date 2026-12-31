@@ -102,6 +102,6 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 
 - **Applies when:** item 1.4 applies.
 - **Variants:** no usage data; a usage operation in the API; the dashboard only; a known cost per call; a fee per sale; no cost per call, and only limits to watch.
-- **Must state:** what is billed, or that calls are not billed and which limit or plan matters instead; how to read usage; patterns that raise cost or use up the limit (polling, one call per item); limits or alerts the owner can set.
+- **Must state:** what is billed, or that calls are not billed and which limit or plan matters instead; how to read usage; patterns that raise cost (those that use up a limit go in 6.2 and 6.4, which an agent opens while it builds); limits or alerts the owner can set.
 - **Sources:** web, spec, live.
 - **Done when:** the billable unit matches 1.4, and a usage script, when there is one, only reads.
