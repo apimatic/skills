@@ -69,7 +69,7 @@ Rules for every code file:
 | Many changes arrive at once while a user saves | The save does not wait for them |
 | A refresh fails, or the page was disconnected | What was shown stays, and the page then loads the current state |
 | Somebody loses access to the app with a page open | The app refuses the next request, update and file; a link of the provider already handed out ends when it expires, and the guide says when |
-| The owner archives or replaces, at the provider, an object the app finds by a key (a price) | It is no longer offered, everything else goes on, and the owner is told which key is missing |
+| The owner archives or replaces, at the provider, an object the app finds by a key (a price), or the provider removes a choice the app offers (a model) | It is no longer offered, everything else goes on, and the owner is told which one is missing |
 | A first payment takes days, or fails later | Nothing opens before it arrived, and the user can start again, also with another choice |
 
 A file that fails a check is fixed or removed before `assemble`.
