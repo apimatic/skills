@@ -63,6 +63,8 @@ Rules for every code file:
 | The answer to a paid call is lost, and its result appears at the provider a little later | The app uses that result and pays once |
 | A paid result cannot be saved, and the user tries again | No further paid call is made until saving works, and what was paid for is used |
 | A later part of a long save fails, or the page is reloaded during it | A new try adds only the missing parts, or starts again after an undo |
+| One part of a long job is refused for too many requests | The job waits and goes on, and no finished part is made again |
+| A long text with wrapped lines, abbreviations and emoji is sent in parts | The parts together are the whole text, and none ends inside a character, or inside a sentence that fits in one part |
 | A user changes one field twice, and the first call is retried | The second choice stays |
 | Many changes arrive at once while a user saves | The save does not wait for them |
 | A refresh fails, or the page was disconnected | What was shown stays, and the page then loads the current state |
