@@ -73,6 +73,7 @@ Rules for every code file:
 | The owner archives or replaces, at the provider, an object the app finds by a key (a price), or the provider removes a choice the app offers (a model) | It is no longer offered, everything else goes on, and the owner is told which one is missing |
 | An object is deleted at the provider, and no event arrives | An open list drops it within the time the guide states |
 | An object has many closed parts | It opens without reading them, and each is read when it is opened |
+| A stranger sends a webhook setup key while setup is closed | It is refused, and real events still pass |
 | A first payment takes days, or fails later | Nothing opens before it arrived, and the user can start again, also with another choice |
 
 A file that fails a check is fixed or removed before `assemble`.
