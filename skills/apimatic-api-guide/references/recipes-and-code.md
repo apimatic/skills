@@ -60,6 +60,8 @@ Rules for every code file:
 | The first items of a queue fail every time | The later ones still get their turn |
 | The same event or request arrives twice, or an older one arrives last | The result is the same as with one, and the newest state stays |
 | The process stops between a call and saving its result | The next start neither repeats the effect nor loses it |
+| The answer to a paid call is lost, and its result appears at the provider a little later | The app uses that result and pays once |
+| A paid result cannot be saved, and the user tries again | No further paid call is made until saving works, and what was paid for is used |
 | A later part of a long save fails, or the page is reloaded during it | A new try adds only the missing parts, or starts again after an undo |
 | A user changes one field twice, and the first call is retried | The second choice stays |
 | Many changes arrive at once while a user saves | The save does not wait for them |
