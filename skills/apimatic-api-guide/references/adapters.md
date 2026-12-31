@@ -30,7 +30,7 @@ Write a record only where the host changes the answer. Each one uses the item of
 | 7.4 | Does the host show the app inside a frame that blocks the provider's UI? |
 | 8.3 | How are tests and scripts run on this host? |
 | 12.6 | Can the agent run a script there, and with which command? |
-| 2.3 | Which languages of the plugin can run on this host? When a language cannot, the adapter says so in one record |
+| 2.3 | How is the bundled SDK installed there when no package registry has it? Which languages of the plugin can run on this host? When a language cannot, the adapter says so in one record |
 
 ## Where the answers come from
 

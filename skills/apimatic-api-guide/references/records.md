@@ -43,7 +43,7 @@ A fact about one operation that the API enforces (a refusal, a side effect, a co
 
 | `kind` | Fields | Checked by `quotes` |
 |---|---|---|
-| `spec` | `path` under `spec/`, relative to `src/`; `line` or `null`; `quote` | The quote is in the file |
+| `spec` | `path` under `spec/`, relative to `src/`; `line` or `null`; `quote` | The quote is in the file; in a JSON definition, inside one string value |
 | `docs` | `path` under `content/`; `line` or `null`; `quote` | The quote is in the file |
 | `web` | `url` (https); `read`, the date as `YYYY-MM-DD`; `snapshot`, the saved text of the page under `guide-work/web/`; `quote` | The quote is in the snapshot |
 | `live` | `environment`, in the words of *live* in `sources.md`; `operation`, a name from the definition or `"n/a"`; `status`; `date`; `evidence`, a file under `guide-work/live/`; `approved_by` when the environment is production | The evidence file exists and holds no secret |
