@@ -20,7 +20,10 @@ A recipe takes one user goal from nothing to a result someone can observe. It na
 - A step outside the API (a redirect, a webhook that arrives, an owner's action in the dashboard) is an `action` step, so the order is complete.
 - Mark a call `"mock": false` when the mock server cannot show it: a call that sends values of its own, a step that depends on what an earlier call changed, or the provider doing something on its own. For most create and update calls that is the case.
 - List in `rules` the ids of the business rules of every operation the recipe calls, when `src/rules/` exists, and in `records` the ids of the guide's records whose `scope` names one of those operations. Do not copy their text.
+- A step the goal depends on is not optional. When it needs something the user may not have, such as a public address for a webhook, the recipe asks for that input before anything is created at the provider, and says how to get it. Code may be written first, with a clearly marked placeholder. It does not offer to leave the step out: an agent takes the offer, and the app misses its goal. When the user says it cannot be had, the recipe says what the user then gets instead, and the user agrees to that before the agent goes on.
+- A rule that gives a wrong result without an error when it is ignored (a number shown without its unit, a list cut short, a filter that leaves things out) is not left in a record alone. When the recipe's flow meets it, say it in a few words in the `does` or the `check` of the step it belongs to, apply it in the template, and test it with a value that shows the fault. An agent that builds from the recipe may never open the record.
 - List in `permissions` what the recipe's calls need and also what its scripts and background jobs read.
+- Each recipe ends by naming the list of cases to try (item 11.4): an agent may stop where a recipe ends.
 - Do not say where the app's files go or in what order to build the app.
 
 ## Code
@@ -30,8 +33,14 @@ Code goes in `src/guide/code/<language>/`, one folder per plugin language (`type
 | Folder | Holds | Rule |
 |---|---|---|
 | `templates/` | Modules an agent copies into the app: the client, webhook handling, storage, web components | Framework-free where it can be; a framework's part in its own small file |
-| `scripts/` | Scripts the agent runs itself: `inspect` (read-only lookups, `whoami` first), `setup`, `seed`, `status`, `usage`, scheduled jobs | Print usage with no arguments. Take credentials from the environment. Exit non-zero and print the provider's code and request id on failure. Never print a secret |
+| `scripts/` | Scripts the agent runs itself: `inspect` (read-only lookups, `whoami` first), `setup`, `seed`, `status`, `usage`, scheduled jobs | Print usage with no arguments. Take credentials from the environment. Exit non-zero (in Node, set `process.exitCode` and let the script end) and print the provider's code and request id on failure. Never print a secret |
 | `tests/` | Tests and their fixtures (under `tests/fixtures/`) | Run with no credentials |
+
+Before you write a file, read the business rules of every operation it calls (`src/rules/`, when it exists) and the guide's records whose `scope` names one of them. Such a rule can change what a call returns without any error: a list that leaves out fields unless it is asked for them looks right in every test that reads only the names.
+
+**A case an app will meet is a template, not only a record.** Agents copy templates; every app tried broke some of the rules that stood only in a record. So for each row of `hard-cases.md` that an app made from the recipes will meet, a template does it and a test proves it, also where that code hardly calls the API (a form, files, an import, signing in and out, unsaved text). The record names the template.
+
+`guide-work/plan.md` names the test of each row that can happen: one for every path that does the same thing (a form, an edit, an import), one for each two of them that can write one key, one after the other and with the second between the read and the write of the first, in both orders, also before an entry exists, and one for what the page shows. A row without a named test is not covered. The reviewer of *The code against the records* opens each of these tests, tries the row in other orders of events with tests of its own (the other order of two things at one moment, a restart, a second running copy, a change at the provider between a read and a write, a lost answer), and names what the fake provider does more kindly than the real one. The author's own round does not replace this, also when a guide is run again.
 
 Rules for every code file:
 
@@ -45,7 +54,8 @@ Rules for every code file:
 
 1. **Type-check** all files of a language together, with the strictest settings of its compiler or type checker, in a clean project that holds only the SDK (the one the plugin bundles under `sdk/`, or the published package its getting-started skill names) and the packages the records name.
 2. **Run the tests.**
-3. **Run each recipe in the sandbox**, when a credential exists, with the scripts and templates as written. Record what it showed as `live` sources.
+3. **Run each recipe in the sandbox**, when a credential exists, with the scripts and templates as written. Record what it showed as `live` sources. Where the app keeps or shows objects from a list, read a few of them alone too and compare every field the app uses: when the list lacks a value, ask the list for it, or read the object alone when the list cannot give it.
+4. **Test the hard cases in `hard-cases.md`** that can happen in this code, before the review and not after it. Take each fix out once: a test must fail.
 
 A file that fails a check is fixed or removed before `assemble`.
 
@@ -63,7 +73,7 @@ For each language with code, the reviewer writes lines to `guide-work/code-revie
 ```
 
 - `applied`: the file named in `where` does everything the record or the step says. A `note` may say how.
-- `no_code`: no code file has to apply it, and `note` says why: the record is about something a person or the provider does, about a feature no code file claims to have, about a route or page that the app and not these files provides, or it is a plain fact about an operation that asks nothing of the code. A value the code passes on for the provider to refuse is `no_code` when the provider refuses it with an error the code handles, and `contradicted` when it would fail later without one. A recipe step is `no_code` only when a person does it outside the app.
+- `no_code`: no code file has to apply it, and `note` says why: the record is about something a person or the provider does, about a feature no code file claims to have, about a route or page that the app and not these files provides, or it is a plain fact about an operation that asks nothing of the code. How a value has to be shown does ask something: a template that supplies a value for display, without what is needed to show it, is `contradicted`. One that only stores or passes data on is not. A value the code passes on for the provider to refuse is `no_code` when the provider refuses it with an error the code handles, and `contradicted` when it would fail later without one. A recipe step is `no_code` only when a person does it outside the app.
 - `contradicted`: the code does something else, does only part of it, or leaves out what a recipe step promises. An input the guide tells the agent to ask the user for (item 11.2) is `contradicted` when no recipe step, script or template has a place for the answer. Fix the code, or the record if the code is right and a source supports it, and write a new line.
 
 The reviewer also follows each recipe through the code past its last step: what the code does when the result is later undone, when the input holds more than the recipe's plain case, and when something arrives that it cannot read. A case no record covers is a missing record, and goes back to Step 5.

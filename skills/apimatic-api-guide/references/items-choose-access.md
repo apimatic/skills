@@ -1,12 +1,12 @@
 # Item cards: choose the API, understand it, get access (stages 1 to 3)
 
-Read `records.md` first. Each card says when the item applies, the forms it takes across APIs, what a record of the chosen form must state (the keys of its `fields`), where the facts may come from, and how to tell the item is done. Source kinds are in `sources.md`.
+Read `records.md` first. Each card says when the item applies, the forms it takes across APIs, what a record of the chosen form must state (the keys of its `fields`), where the facts may come from, and how to tell the item is done. Source kinds are in `sources.md`. "The sandbox" on a card is any safe place to call, also a workspace made for testing (*live* in `sources.md`).
 
 ## 1.4 Pricing, terms and region
 
 - **Applies when:** the API is a commercial product. It does not apply to an internal API.
-- **Variants:** *Pricing:* free; flat subscription; per call or per unit; a share of each transaction plus a fixed fee; tiered by volume; quote only; other charges beside the main price. *Availability:* everywhere; listed countries; different per feature. *Terms:* open use; listed prohibited uses; data-residency limits.
-- **Must state:** the billable unit and what counts as one; other charges the provider names (currency conversion, disputes, payouts); free tier or trial limits; minimum and maximum amounts, when stated; currencies; countries for the account holder and for end users; prohibited uses that would block an app. A suggestion, such as a starting price, is labelled as a suggestion.
+- **Variants:** *Pricing:* free; flat subscription; per call or per unit; a share of each transaction plus a fixed fee; tiered by volume; by the plan or the number of members of the end user's own account; quote only; other charges beside the main price. *Availability:* everywhere; listed countries; different per feature. *Terms:* open use; listed prohibited uses; data-residency limits.
+- **Must state:** the billable unit and what counts as one; other charges the provider names (currency conversion, disputes, payouts, storage, seats); which features, limits or endpoints depend on the plan, and whose plan counts, the app owner's or the end user's; free tier or trial limits; minimum and maximum amounts, when stated; currencies; countries for the account holder and for end users; prohibited uses that would block an app. A suggestion, such as a starting price, is labelled as a suggestion.
 - **Sources:** web, authored.
 - **Done when:** every figure has a `web` source with its date, and no sentence presents advice as a provider fact.
 
@@ -14,9 +14,9 @@ Read `records.md` first. Each card says when the item applies, the forms it take
 
 - **Applies when:** always.
 - **Variants:** resources with ids and relations; resources that move through states; actions with no stored resource; events as the main output.
-- **Must state:** each core entity in one sentence and its SDK model; its id format; its parent and child links; for an entity with states, every state, the operation or event that moves it, and which states are final; which entity the app's main decision reads; provider terms that differ from everyday words; a standard the model follows, when it follows one; ids that also appear in the provider's other APIs.
+- **Must state:** each core entity in one sentence and its SDK model; its id format; its parent and child links; for an entity with states, every state (or, when the definition does not list them, how to read the ones an account has), the operation or event that moves it, and which states are final; which entity the app's main decision reads; provider terms that differ from everyday words; a standard the model follows, when it follows one; ids that also appear in the provider's other APIs.
 - **Sources:** spec (schemas, tags, enums), docs or web (meaning), live (id formats).
-- **Done when:** every entity names its SDK model, every state is a value of an enum in the definition, and no entity is described that no operation returns. Field lists stay in the SDK's models. One record may hold a table of several entities.
+- **Done when:** every entity names its SDK model, every state is a value of an enum in the definition or has a source of its own, and no entity is described that no operation returns. Field lists stay in the SDK's models. One record may hold a table of several entities.
 
 ## 2.2 Shape of the user's own data
 
@@ -45,7 +45,7 @@ Read `records.md` first. Each card says when the item applies, the forms it take
 ## 3.2 Environments
 
 - **Applies when:** always.
-- **Variants:** production only; sandbox and production on different hosts; one host where the key selects test or live; a base URL per tenant or region; a self-hosted base URL; no sandbox, so the mock server is the only safe target.
+- **Variants:** production only; sandbox and production on different hosts; one host where the key selects test or live; a base URL per tenant or region; a self-hosted base URL; no sandbox, and a workspace or account made for testing takes its place; no sandbox, so the mock server is the only safe target.
 - **Must state, per environment:** the host; the SDK setting that selects it, and which one the SDK uses by default (an SDK with no such setting is a fault of the definition: `sdk-check.md`); the credential that belongs to it and how to tell; whether its data is separate; behaviour that differs from production (limits, automatic approvals), and the features and operations the sandbox does not offer; what happens when a credential of another environment is sent.
 - **Sources:** spec (servers), sdk, web, live.
 - **Done when:** every server environment of the SDK has a row, and each stated difference has a `web`, `docs` or `live` source.

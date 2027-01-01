@@ -92,7 +92,7 @@ Keep `guide-work/`: the records are the source of `src/guide/`, and the next run
 4. Ask the user once, in one message:
    - which plugin languages get code (default: all of them);
    - which hosts get adapters (default: the list in `references/adapters.md`);
-   - whether a sandbox credential is available, and the name of the environment variable that holds it;
+   - whether there is a sandbox credential, and the name of the environment variable that holds it; without one, whether there is a test account whose owner agrees to its use;
    - who answers questions for the provider;
    - the goals their users most want, if they already know.
 5. If a sandbox variable was named, check that your shell can see it, without printing it: `node -e "process.exit(process.env.<NAME> ? 0 : 1)"`. If it cannot, follow *live* in `references/sources.md`: a session that is already running does not see a variable set in another window. Never accept the value in the chat.
@@ -104,7 +104,7 @@ Run `node <skill-dir>/scripts/guide.mjs facts` and read `guide-work/spec-facts.m
 
 ### Step 3: Check the SDK before you rely on it
 
-Follow `references/sdk-check.md`. Pass every webhook example of the definition through the SDK's event parser, and check that the SDK can select each environment. With a sandbox credential, call every read operation once through the SDK and pass the account's past events through its parser. Each answer or event the SDK cannot read is a fault of the definition: fix it as that file says, and regenerate, before you collect a single fact.
+Follow `references/sdk-check.md`. Pass every webhook example of the definition through the SDK's event parser, and check that the SDK can select each environment. With a sandbox credential, call every read operation once through the SDK and pass the account's past events through its parser. Settle each answer or event the SDK cannot read as that file says before you collect a single fact.
 
 ### Step 4: Answer every item
 
@@ -198,7 +198,8 @@ When the definition, the docs, the provider's site, the SDK or this skill change
 - `references/running-again.md`: updating a guide that exists, files of changes, the working files of earlier runs
 - `references/sdk-check.md`: testing the SDK against examples and real responses, and fixing the definition when it is wrong
 - `references/sources.md`: where facts may come from, the sandbox rules, conflicts, and the second pass
-- `references/recipes-and-code.md`: finding or generating recipes, the code folders, checking code, what the mock server can and cannot show, and comparing the code with the records
+- `references/recipes-and-code.md`: finding or generating recipes, checking code, the mock server, comparing code with records
+- `references/hard-cases.md`: cases to test
 - `references/adapters.md`: the hosts, what an adapter states, and where its facts come from
 - `references/blind-tests.md`: what a blind run is, the criteria, questions of fact, and what to do when a run fails
 - `scripts/guide.mjs`: `items`, `facts`, `quotes`, `change`, `write`, `sample`, `review`, `check`, `codecheck`, `contradictions`, `assemble` and `blind`

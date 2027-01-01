@@ -173,6 +173,49 @@ else
   fail "facts does not count deprecated operations"
 fi
 
+mkdir -p "$TMP/inline/src/spec"
+cat > "$TMP/inline/src/spec/api.json" <<'EOF2'
+{"openapi":"3.1.0","info":{"title":"I","version":"1"},"paths":{"/a":{"post":{"operationId":"makeA","parameters":[{"name":"f","in":"query","schema":{"type":"object","properties":{"x":{"type":"string","deprecated":true}}}}],"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"default":{"type":"string","deprecated":true},"shared":{"$ref":"#/components/schemas/S"}},"example":{"deprecated":true}}}}},"responses":{"200":{"$ref":"#/components/responses/Ok"},"201":{"description":"ok","content":{"application/json":{"schema":{"$ref":"#/components/schemas/S"}}}}}}}},"webhooks":{"a.made":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"was":{"type":"string","deprecated":true}}}}}},"responses":{"200":{"description":"ok"}}}}},"components":{"responses":{"Ok":{"description":"ok","content":{"application/json":{"schema":{"type":"object","properties":{"old":{"type":"string","deprecated":true}}}}}}},"schemas":{"S":{"type":"object","properties":{"gone":{"type":"string","deprecated":true}},"example":{"deprecated":true}}}}}
+EOF2
+if (cd "$TMP/inline" && node "$GUIDE" facts > /dev/null 2>&1) \
+  && grep -qF 'Marks inside schemas (fields, values): 5, in `makeA` (2), `a.made` (1), `Ok` (1), `S` (1).' "$TMP/inline/guide-work/spec-facts.md"; then
+  pass "facts counts deprecated marks in schemas written in place, a shared schema once, and none in example data"
+else
+  fail "facts miscounts the deprecated marks of schemas written in place:"; cat "$TMP/inline/guide-work/spec-facts.md" 2> /dev/null || true
+fi
+
+mkdir -p "$TMP/paging/src/spec"
+cat > "$TMP/paging/src/spec/api.json" <<'EOF2'
+{"openapi":"3.1.0","info":{"title":"P","version":"1"},"paths":{"/a":{"get":{"operationId":"listA","parameters":[{"name":"startCursor","in":"query","schema":{"type":"string"}},{"name":"limit","in":"query","schema":{"type":"integer"}},{"name":"token","in":"query","schema":{"type":"string"}}],"responses":{"200":{"description":"ok"}}}},"/search":{"post":{"operationId":"search","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"start_cursor":{"type":"string"},"sort":{"type":"string"},"query":{"type":"string"}}}}}},"responses":{"200":{"description":"ok"}}}},"/query":{"post":{"operationId":"query","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"pagination":{"type":"object","properties":{"cursor":{"type":"string"},"limit":{"type":"integer"}}}}}}}},"responses":{"200":{"description":"ok"}}}},"/print":{"post":{"operationId":"print","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"page_size":{"type":"string"},"count":{"type":"integer"},"before":{"type":"string"}}}}}},"responses":{"200":{"description":"ok"}}}},"/rules":{"post":{"operationId":"makeRule","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"limit":{"type":"integer"},"after":{"type":"string"},"sort":{"type":"string"}}}}}},"responses":{"200":{"description":"ok"}}}}}}
+EOF2
+if (cd "$TMP/paging" && node "$GUIDE" facts > /dev/null 2>&1) \
+  && grep -qF 'that take them: `limit` (1), `startCursor` (1).' "$TMP/paging/guide-work/spec-facts.md" \
+  && grep -qF 'Fields of a request body that look like paging or ordering, with the number of operations that take them: `pagination.cursor` (1), `pagination.limit` (1), `sort` (1), `start_cursor` (1).' "$TMP/paging/guide-work/spec-facts.md"; then
+  pass "facts finds a cursor by any common name and paging in a request body, and leaves out a paper size and a limit that is no paging"
+else
+  fail "facts misses paging or takes other fields for it:"; cat "$TMP/paging/guide-work/spec-facts.md" 2> /dev/null || true
+fi
+
+mkdir -p "$TMP/odd/src/spec"
+cat > "$TMP/odd/src/spec/api.json" <<'EOF2'
+{"openapi":"3.1.0","info":{"title":"O","version":"1"},"paths":{"/a":{"post":{"operationId":"makeA","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"old":{"type":"string","deprecated":true}},"allOf":{}}}}},"callbacks":{"done":{"{$request.body#/url}":{"$ref":"#/paths/~1a"}}},"responses":{"200":{"description":"ok"}}}},"/b":{"$ref":"#/components/pathItems/B"},"/c":{"$ref":"#/components/pathItems/B"},"/find":{"post":{"operationId":"find","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"offset":{"type":"integer"},"limit":{"type":"integer"}}}}}},"responses":{"200":{"description":"ok"}}}}},"components":{"pathItems":{"B":{"post":{"operationId":"makeB","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"old":{"type":"string","deprecated":true}}}}}},"responses":{"200":{"description":"ok"}}}}}}}
+EOF2
+if (cd "$TMP/odd" && node "$GUIDE" facts > "$TMP/out.txt" 2>&1) && grep -qF 'Marks inside schemas (fields, values): 2,' "$TMP/odd/guide-work/spec-facts.md" && grep -qF 'take them: `limit` (1), `offset` (1).' "$TMP/odd/guide-work/spec-facts.md"; then
+  pass "facts ends on a callback that leads back to its path and on a malformed allOf, counts a shared path once, and finds limit with offset in a body"
+else
+  fail "facts fails on a callback cycle, a malformed allOf, a shared path or limit with offset:"; cat "$TMP/out.txt"
+fi
+
+mkdir -p "$TMP/form/src/spec"
+cat > "$TMP/form/src/spec/api.json" <<'EOF2'
+{"swagger":"2.0","info":{"title":"S","version":"1"},"paths":{"/find":{"post":{"operationId":"find","parameters":[{"name":"cursor","in":"formData","type":"string"},{"name":"limit","in":"formData","type":"integer"}],"responses":{"200":{"description":"ok"}}}}}}
+EOF2
+if (cd "$TMP/form" && node "$GUIDE" facts > "$TMP/out.txt" 2>&1) && grep -qF 'take them: `cursor` (1), `limit` (1).' "$TMP/form/guide-work/spec-facts.md"; then
+  pass "facts finds paging in the form fields of a Swagger 2 definition"
+else
+  fail "facts misses paging in form fields:"; cat "$TMP/out.txt"
+fi
+
 if grep -qF 'several servers and has no `x-server-configuration`' "$EXAMPLE/guide-work/spec-facts.md"; then
   pass "facts warns when several servers come without environments"
 else
@@ -253,6 +296,35 @@ expect_check_fails "a changed id" \
   'edit_record access.jsonl 3.4.1 "r.id = \"3.4.7\"; r.item = \"3.1\""'
 expect_check_fails "a record that holds a secret" \
   'edit_record access.jsonl 3.4.1 "r.statement = \"Use the header Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789\""'
+# An edited record is refused anyway until "write" has run, so these look at the message.
+copy_example
+(cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.statement = "The key looks like ntn_" + "4f7Kq2Zx9LmB3vTn8RwYc6Hd"' && node "$GUIDE" check > "$TMP/out.txt" 2>&1) || true
+if grep -qF 'looks like it holds a secret' "$TMP/out.txt"; then
+  pass "check finds a token by its provider's prefix"
+else
+  fail "check misses a token with a provider's prefix:"; cat "$TMP/out.txt"
+fi
+copy_example
+(cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.statement = "The key looks like zq81-made-up-value-5530"' && EXAMPLE_BILLING_API_KEY=zq81-made-up-value-5530 node "$GUIDE" check > "$TMP/out.txt" 2>&1) || true
+if grep -qF 'looks like it holds a secret (the value of EXAMPLE_BILLING_API_KEY;' "$TMP/out.txt" && ! grep -qF 'zq81-made-up-value-5530' "$TMP/out.txt"; then
+  pass "check finds the value of a credential variable the guide names, and prints only the name"
+else
+  fail "check misses the value of a credential variable, or prints it:"; cat "$TMP/out.txt"
+fi
+copy_example
+(cd "$TMP/p" && edit_record access.jsonl 3.4.1 'r.conflict = "Keys look like ntn_xxxxxxxxxxxxxxxxxxxxxxxx or secret_your_token_goes_here; the field is secret_access_key_identifier, the host auth2.example-billing.com, the id acct-1234567890-main, and EXAMPLE_TOKEN_HOST names the host"' && node "$GUIDE" write > /dev/null)
+if (cd "$TMP/p" && EXAMPLE_BILLING_API_KEY=customers EXAMPLE_BILLING_ENV=sandbox EXAMPLE_TOKEN_HOST=auth2.example-billing.com UNRELATED_API_KEY=acct-1234567890-main node "$GUIDE" check > "$TMP/out.txt" 2>&1); then
+  pass "check accepts placeholders, a credential variable that holds a plain word, a variable that holds a host, and variables the guide does not name"
+else
+  fail "check takes a placeholder, a plain word or a host for a secret:"; cat "$TMP/out.txt"
+fi
+echo 'The sandbox key is in BILLING_KEY_SANDBOX.' >> "$TMP/p/guide-work/plan.md"
+(cd "$TMP/p" && BILLING_KEY_SANDBOX=acct-1234567890-main node "$GUIDE" check > "$TMP/out.txt" 2>&1) || true
+if grep -qF 'the value of BILLING_KEY_SANDBOX' "$TMP/out.txt"; then
+  pass "check finds the value of a credential variable only the plan names"
+else
+  fail "check misses a credential variable the plan names:"; cat "$TMP/out.txt"
+fi
 expect_check_fails "an item with no answer" \
   'grep -v "\"item\": \"6.2\"" guide-work/applies.jsonl > a.tmp && mv a.tmp guide-work/applies.jsonl'
 expect_check_fails "an unknown item, outside --draft" \
@@ -777,10 +849,26 @@ else
   fail "assemble does not build the plugin:"; cat "$TMP/out.txt"
 fi
 
+if grep -qF 'Write every call with the SDK this plugin bundles' "$TMP/plugin/api-guide/index.md" && grep -F '| API guide |' "$TMP/plugin/skills/example-billing-index/SKILL.md" | grep -qF "code in the answer uses this plugin's SDK"; then
+  pass "the index and the index skill say that code uses the bundled SDK"
+else
+  fail "nothing an agent reads first says that code uses the bundled SDK"
+fi
 if grep -qF '| API guide |' "$TMP/plugin/skills/example-billing-index/SKILL.md" && grep -qF 'Integration, Business rules, API guide.' "$TMP/plugin/skills/example-billing-index/SKILL.md"; then
   pass "assemble adds the API guide row and names it in the index skill's description"
 else
   fail "assemble does not change the index skill"
+fi
+
+copy_example
+edit_record working-rules.jsonl 11.4.1 'r.fields = { ...(r.fields || {}), cases_table: { columns: ["Try", "It must"], rows: [["press save twice", "make one entry"]] } }'
+cp -R "$TMP/plugin" "$TMP/plugin-cases"
+if (cd "$TMP/p" && node "$GUIDE" write > "$TMP/out.txt" 2>&1 && node "$GUIDE" assemble --draft --plugin "$TMP/plugin-cases" >> "$TMP/out.txt" 2>&1) \
+  && grep -qE 'The table is in `api-guide/working-rules[^`]*\.md`, at `11\.4\.1`' "$TMP/plugin-cases/skills/typescript/typescript-example-billing-guide/SKILL.md" \
+  && ! grep -qF 'The table is in' "$TMP/plugin/skills/typescript/typescript-example-billing-guide/SKILL.md"; then
+  pass "the guide skill says where the table of a rule is, such as the cases to try"
+else
+  fail "the guide skill names a rule with a table and not where the table is:"; tail -5 "$TMP/out.txt"
 fi
 
 cp -R "$TMP/plugin" "$TMP/plugin-first"

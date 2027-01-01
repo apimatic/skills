@@ -7,7 +7,7 @@ A record counts only when a source states it or a sandbox call shows it. Use the
 | 1 | `spec` | The API definition in `src/spec/` | Start from `guide-work/spec-facts.md`, then quote the file itself |
 | 2 | `sdk` | The generated SDK and its map, in the plugin | For what the SDK does: variable names, the retry settings, the paging helper, the verifier |
 | 3 | `docs` | The project's docs in `src/content/` | Quote the page |
-| 4 | `web` | The provider's own public sites: documentation, pricing, terms, status, changelog | Only the provider's own domains. Save the page text first, then quote the saved text |
+| 4 | `web` | The provider's own public sites: documentation, pricing, terms, status, changelog | Only the provider's own domains; for a host adapter, the host's own docs. Save the page text first, then quote the saved text |
 | 5 | `live` | A call to the provider's sandbox | Only with a sandbox credential the user supplied in an environment variable. Read before you write |
 | 6 | `authored` | An answer from someone who speaks for the provider | For what no source states. Ask once, with all questions together |
 | 7 | `pattern` | A practice this guide recommends, which the provider does not state | Only for how to build safely on the facts, never for how the API behaves. Give the reason |
@@ -37,10 +37,12 @@ Pricing and terms change. Give each such record's `read` date, and never round o
 
 A sandbox call can confirm a stated fact (`both`) or show one no source states (`observed`), such as a field that is null in practice or the format of an id.
 
+- **"The sandbox"** in these files is the place where a call can do no harm. Many APIs have none by that name. Then it is an account, workspace or project made for testing, which holds nothing real and reaches no real person, and which its owner has agreed to use. It may run on the production host, but only when a call there moves no money, costs nothing and has no effect outside it: an empty live account that can charge a card or send a message is production. So is any account that holds real data, or whose owner has not agreed.
+- Write `environment` as one of `sandbox` (a separate environment of the provider), `test mode` (one host, and the key selects test or live), `test workspace` (an account, workspace or project made for testing) or `production`. Older records may use other words; they stay valid.
 - Use the sandbox only. A call to production needs the user's explicit yes for that call, and the record names them in `approved_by`.
 - Take the credential from the environment variable the user named. Never ask for its value, print it, or write it to a file.
 - Make calls through the SDK, with a script under `src/guide/code/<language>/scripts/` or a throw-away script in `guide-work/`.
-- Read first. Before a write, say what it creates; name created objects with a prefix such as `guide-test-`; remove or archive them afterwards and list any that remain in the report.
+- Read first. Before a write, say what it creates; name created objects with a prefix such as `guide-test-`; remove or archive them afterwards, by the ids noted when made, and list any that remain in the report. When the API cannot delete such an object, make one and use it again for later tests.
 - Save the evidence to `guide-work/live/<name>.json`: the operation, the request without its credential, the status, and the response with personal data and tokens replaced by `"removed"`. `quotes` refuses a file that looks like it holds a secret.
 - Stay well under the rate limit, and stop on a 429.
 

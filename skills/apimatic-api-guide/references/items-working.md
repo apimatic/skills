@@ -8,7 +8,7 @@ The guide does not tell an app where its files go or in which order to build the
 
 - **Applies when:** any recipe needs a decision only the user can make.
 - **Variants:** inputs asked once, before anything is created; inputs asked per recipe.
-- **Must state:** one record per input, or per group asked together: the question, why it is needed, whether the agent may suggest a default, and when it is asked (code with clearly marked placeholders may be written first; nothing is created at the provider before the answer); the choices a recipe turns on, such as a trial and its length; what the agent fetches itself and must never ask for; what to do when nobody can answer, which is labelled placeholders in the sandbox only.
+- **Must state:** one record per input, or per group asked together: the question, why it is needed, whether the agent may suggest a default, and when it is asked (code with clearly marked placeholders may be written first; nothing is created at the provider before the answer); the choices a recipe turns on, such as a trial and its length, or whether a new message opens something closed again; what the agent fetches itself and must never ask for; what to do when nobody can answer, which is labelled placeholders in the sandbox only. When the app shows or changes private data, one question is who may open it. It is a `user` input of each such recipe; without an answer the app is reachable by its builder only. Access is checked on every request and on every open connection, so somebody who is removed loses it at once. Signing out ends the session on the server too, so a copied login stops working.
 - **Sources:** authored.
 - **Done when:** every input a recipe marks `user` is covered by a record.
 
@@ -24,7 +24,7 @@ The guide does not tell an app where its files go or in which order to build the
 
 - **Applies when:** always.
 - **Variants:** rules taken from the provider's docs; rules learned from test runs; rules that protect a template.
-- **Must state:** one record per rule: do or do not, and the reason; for the most common mistakes, `fields.wrong_example` and `fields.right_example`. Keep the list short: it is repeated in every guide skill, where it wins over other text.
+- **Must state:** one record per rule: do or do not, and the reason; for the most common mistakes, `fields.wrong_example` and `fields.right_example`. Two rules are always among them: copy the templates instead of writing that code again, and the hard cases to try in the finished app, each with the result it must have (in `fields.cases_table`): the rows of the table in `hard-cases.md` that can happen there, also those that no template covers. The agent tries them on objects made for the test, never on the user's own data, and ends its work with this list, each case with what it saw or "not tried". Among these, where they can happen: a cancel button that works and stops every later charge, also with an open bill, a planned change or an end date far ahead; a failed renewal paid with a new card, which then also pays the next one; a lost dispute, which comes off every total; a price archived at the provider; the full list of 6.6. Keep the list short: it is repeated in every guide skill, where it wins over other text.
 - **Sources:** docs, live, authored.
 - **Done when:** no rule contradicts a business rule, and each rule from a test run has a `live` source.
 

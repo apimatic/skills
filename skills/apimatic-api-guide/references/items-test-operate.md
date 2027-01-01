@@ -4,17 +4,17 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 
 ## 8.1 Use valid test data
 
-- **Applies when:** the API has a sandbox or a test mode.
-- **Variants:** fixed test values (card numbers, phone numbers, addresses) that give set outcomes; test accounts or users the provider supplies; a clock the test can move; simulator endpoints.
-- **Must state:** a table of each value and the outcome it gives; behaviour that exists only in the sandbox; whether test data can be cleared, and how.
+- **Applies when:** the API has a sandbox or a test mode, or a workspace made for testing takes its place.
+- **Variants:** fixed test values (card numbers, phone numbers, addresses) that give set outcomes; test accounts or users the provider supplies; a clock the test can move; simulator endpoints; no fixed values, so the author makes test objects.
+- **Must state:** a table of each value and the outcome it gives, or which test objects to make and what each one shows; behaviour that exists only in the sandbox; whether test data can be cleared, and how.
 - **Sources:** docs or web, live.
 - **Done when:** every value has a source.
 
 ## 8.2 Trigger events on demand
 
 - **Applies when:** item 7.2 applies.
-- **Variants:** a simulation operation in the API; a provider command-line tool; a "send test" action in the dashboard; replay from an event log; causing the real action in the sandbox.
-- **Must state:** the operation or command; how a simulated payload differs from a real one; how a delivery reaches a local server.
+- **Variants:** a simulation operation in the API; a provider command-line tool; a "send test" action in the dashboard; replay from an event log; causing the real action in the sandbox, by a call or by hand in the provider's own app.
+- **Must state:** the operation, the command or the action, and how long the event then takes; how a simulated payload differs from a real one; how a delivery reaches a local server.
 - **Sources:** spec, docs or web, live.
 - **Done when:** one real event of the sandbox, not only a simulated one, reaches the handler template, passes verification and is recognised by the SDK.
 
@@ -28,17 +28,17 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 
 ## 8.4 Try a real call
 
-- **Applies when:** a sandbox or trial account exists.
+- **Applies when:** a sandbox, a trial account or a workspace made for testing exists.
 - **Variants:** a read-only first call; a sandbox write followed by clean-up; a read-only call in production after the user agrees; not possible.
-- **Must state:** the cheapest read that proves the credential and the environment; the name prefix that marks objects a trial creates, and how to remove them; that a write outside the sandbox waits for the user's yes.
+- **Must state:** the cheapest read that proves the credential and the environment; the name prefix that marks objects a trial creates, and how to remove them; in a test workspace, the one place under which the trial creates everything; that a write outside the sandbox waits for the user's yes.
 - **Sources:** spec, live.
-- **Done when:** the first call succeeds in the sandbox and the script prints the environment it reached.
+- **Done when:** the first call succeeds in the sandbox and the script prints the environment it reached, or the name of the workspace when there is only one environment.
 
 ## 9.1 Switch to live keys safely
 
-- **Applies when:** the API has more than one environment or any approval step.
-- **Variants:** a key change only; a separate live account in which configuration is created again; approval needed first; a staged start.
-- **Must state:** an ordered list; what differs between test and live (keys, hosts, webhook destinations, configuration objects); the point in the user's progress at which each step is raised; what to do when the user is not ready; the first live check and how to undo it.
+- **Applies when:** the API has more than one environment, a test workspace takes the place of one, or there is an approval step.
+- **Variants:** a key change only; a separate live account in which configuration is created again; approval needed first; a staged start; one environment only, so the change is from the test workspace to the real one.
+- **Must state:** an ordered list; what differs between test and live (keys, hosts, webhook destinations, return addresses, configuration objects); the point in the user's progress at which each step is raised; what to do when the user is not ready; the first live check and how to undo it.
 - **Sources:** docs or web, authored.
 - **Done when:** every environment difference from 3.2 appears as a step.
 
@@ -62,7 +62,7 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 
 - **Applies when:** always. When the provider announces changes nowhere, one record says so.
 - **Variants:** a dated changelog page; a feed or mailing list; deprecation or sunset headers on responses; operations and fields marked deprecated in the definition; an early-access or beta programme; announcements in the dashboard only; none.
-- **Must state:** where changes are announced and how to follow them; how a deprecation is signalled; each operation or field the definition marks deprecated, with what replaces it; the date on which a version or operation stops working, when one is given; how much notice the provider commits to; what the provider counts as a breaking change; how a feature in beta is labelled, and what may change in it.
+- **Must state:** where changes are announced and how to follow them; how a deprecation is signalled; each operation or field the definition marks deprecated, with what replaces it; the date on which a version or operation stops working, when one is given; how much notice the provider commits to; what the provider counts as a breaking change; how a feature in beta is labelled, and what may change in it. For each list of choices an app offers that the provider can change (models, voices, categories): the operation that returns the current list, that the app reads it there and holds no list of its own in the code, and what a removed choice answers.
 - **Sources:** spec (the deprecated marks), web, docs.
 - **Done when:** every operation the definition marks deprecated is in a record with its replacement or "none stated", and the changelog has a `web` source with its date. An agent is told to read the changelog since the date of the newest record before it writes code.
 
@@ -101,7 +101,7 @@ Read `records.md` first. Stages 9 and 10 rely most on the provider's public site
 ## 10.7 Track usage and cost
 
 - **Applies when:** item 1.4 applies.
-- **Variants:** no usage data; a usage operation in the API; the dashboard only; a known cost per call; a fee per sale.
-- **Must state:** what is billed; how to read usage; patterns that raise cost (polling, one call per item); limits or alerts the owner can set.
+- **Variants:** no usage data; a usage operation in the API; the dashboard only; a known cost per call; a fee per sale; no cost per call, and only limits to watch.
+- **Must state:** what is billed, or that calls are not billed and which limit or plan matters instead; how to read usage; patterns that raise cost (those that use up a limit go in 6.2 and 6.4, which an agent opens while it builds); limits or alerts the owner can set.
 - **Sources:** web, spec, live.
 - **Done when:** the billable unit matches 1.4, and a usage script, when there is one, only reads.

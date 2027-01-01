@@ -52,8 +52,8 @@ const ITEMS = [
   ['6.3', 'Recover from errors', 'responses.md', 'always'],
   ['6.4', 'Respect rate limits and retry', 'responses.md', 'always'],
   ['6.5', 'Make writes safe to repeat', 'reliability.md', 'the API has any write'],
-  ['6.6', 'Decide what to cache and how fresh it must be', 'reliability.md', 'the app reads the same data more than once per user action, or calls are limited or billed'],
-  ['6.7', 'Avoid race conditions', 'reliability.md', 'two callers can change one resource, events can arrive out of order, or the app runs more than one instance'],
+  ['6.6', 'Decide what to cache and how fresh it must be', 'reliability.md', 'the app reads the same data more than once per user action, calls are limited or billed, or an open page follows changes'],
+  ['6.7', 'Avoid race conditions', 'reliability.md', 'two callers can change one resource, a user can change one field twice in a row, events can arrive out of order, or the app runs more than one instance'],
   ['7.1', 'Sequence several calls', 'recipes/', 'any goal takes more than one call'],
   ['7.2', 'Receive and verify webhooks', 'events.md', 'the API sends webhooks'],
   ['7.3', 'Event types, ordering and retries', 'events.md', 'the API sends webhooks or event streams'],
@@ -63,11 +63,11 @@ const ITEMS = [
   ['7.7', 'Gate features by plan or role', 'data.md', 'data from this API decides what a user may do'],
   ['7.8', 'Reuse working code', 'working-rules.md', 'always', 'the code folder of each language'],
   ['7.9', 'Go beyond the first use case', 'decide.md', 'always'],
-  ['8.1', 'Use valid test data', 'testing.md', 'the API has a sandbox or a test mode'],
+  ['8.1', 'Use valid test data', 'testing.md', 'the API has a sandbox or a test mode, or a workspace made for testing takes its place'],
   ['8.2', 'Trigger events on demand', 'testing.md', 'item 7.2 applies'],
   ['8.3', 'Write automated tests', 'testing.md', 'always'],
-  ['8.4', 'Try a real call', 'testing.md', 'a sandbox or trial account exists'],
-  ['9.1', 'Switch to live keys safely', 'go-live.md', 'the API has more than one environment or any approval step'],
+  ['8.4', 'Try a real call', 'testing.md', 'a sandbox, a trial account or a workspace made for testing exists'],
+  ['9.1', 'Switch to live keys safely', 'go-live.md', 'the API has more than one environment, a test workspace takes the place of one, or there is an approval step'],
   ['9.2', 'Production variables and domains', 'go-live.md', 'always'],
   ['9.3', 'Pass provider review', 'go-live.md', 'the provider reviews anything before production use'],
   ['10.1', 'Notice changes and deprecations', 'operate.md', 'always'],
@@ -502,30 +502,80 @@ function cmdFacts(prj) {
     const versioned = new Map();
     for (const o of ops) { const m = o.route.match(/\/v(\d+(?:\.\d+)?)(\/|$)/i); if (m) count(versioned, `v${m[1]}`); }
     const params = (o) => [...(o.item.parameters || []), ...(o.op.parameters || [])].map((p) => deref(doc, p)).filter(Boolean);
+    // Names that mean paging wherever they stand, and names that mean it only in a query or beside one of the first.
+    const snake = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toLowerCase();
+    const pagingName = (name) => /(^|_)cursor(_|$)|^((next_)?page|next|continuation)_token$|^(starting_after|ending_before)$/.test(snake(name));
+    const pageSizeName = (name) => /^(page_size|per_page)$/.test(snake(name));
+    const maybePaging = (name) => /^(limit|offset|page|per_?page|page_?size|page_?number|cursor|after|before|starting_?after|ending_?before|next|next_?token|page_?token|skip|top|max_?results|count|order_?by|sort)$/i.test(name);
     const versionHeaders = new Map(); const idemHeaders = new Map(); const pageParams = new Map();
     for (const o of ops) for (const p of params(o)) {
       if (p.in === 'header' && /version/i.test(p.name)) count(versionHeaders, p.name);
       if (p.in === 'header' && /idempot/i.test(p.name)) count(idemHeaders, p.name);
-      if (p.in === 'query' && /^(limit|offset|page|per_?page|page_?size|page_?number|cursor|after|before|starting_?after|ending_?before|next|next_?token|page_?token|skip|top|max_?results|count|order_?by|sort)$/i.test(p.name)) count(pageParams, p.name);
+      if (p.in === 'query' && (maybePaging(p.name) || pagingName(p.name))) count(pageParams, p.name);
     }
     out.push(`- Version in the path: ${top(versioned)}. Version headers: ${top(versionHeaders)}.`, '');
 
     const deprecated = ops.filter((o) => o.op.deprecated === true);
     const deprecatedParams = ops.reduce((n, o) => n + params(o).filter((p) => p.deprecated === true).length, 0);
     let marks = 0; const markedSchemas = new Map();
+    // A schema, without following references, so that a shared one counts once. A field may have any name ("default",
+    // "example"), so the names under `properties` are not read as keywords; example data and allowed values are not schemas.
     const visit = (v, top) => {
       if (!v || typeof v !== 'object') return;
       if (Array.isArray(v)) { v.forEach((e) => visit(e, top)); return; }
       for (const [k, val] of Object.entries(v)) {
+        if (['example', 'examples', 'default', 'enum', 'const'].includes(k)) continue;
+        if (['properties', 'patternProperties'].includes(k) && val && typeof val === 'object') { for (const field of Object.values(val)) visit(field, top); continue; }
         if ((k === 'deprecated' && val === true) || (/^x-.*deprecat/i.test(k) && val && (!Array.isArray(val) || val.length))) { marks++; if (top) count(markedSchemas, top); } else visit(val, top);
       }
     };
     for (const [name, sch] of Object.entries(doc.components?.schemas || doc.definitions || {})) visit(sch, name);
+    // The schemas written in place: in operations, webhooks and callbacks, and in shared parameters, bodies and responses.
+    const visitIn = (part, top) => {
+      if (!part || typeof part !== 'object' || part.$ref) return;
+      visit(part.schema, top);
+      for (const c of Object.values(part.content || {})) visit(c?.schema, top);
+      for (const h of Object.values(part.headers || {})) visitIn(h, top);
+    };
+    const visited = new Set(); // a path item can be shared, and a callback can lead back to its own path
+    const visitItem = (rawItem, name) => {
+      const item = deref(doc, rawItem);
+      if (!item || typeof item !== 'object' || visited.has(item)) return;
+      visited.add(item);
+      for (const p of item.parameters || []) visitIn(p, name);
+      for (const m of METHODS) {
+        const op = item[m]; if (!op || typeof op !== 'object') continue;
+        const at = op.operationId || name;
+        for (const part of [...(op.parameters || []), op.requestBody, ...Object.values(op.responses || {})]) visitIn(part, at);
+        for (const cb of Object.values(op.callbacks || {})) if (cb && !cb.$ref) for (const [url, it] of Object.entries(cb)) visitItem(it, url);
+      }
+    };
+    for (const items of [doc.paths, doc.webhooks || doc['x-webhooks']]) for (const [name, item] of Object.entries(items || {})) visitItem(item, name);
+    for (const parts of [doc.components?.parameters || doc.parameters, doc.components?.requestBodies, doc.components?.responses || doc.responses, doc.components?.headers]) for (const [name, part] of Object.entries(parts || {})) visitIn(part, name);
     out.push('### Deprecations (items 10.1, 10.2)', '');
     out.push(`- Operations marked deprecated: ${deprecated.length}${deprecated.length ? `: ${deprecated.slice(0, 60).map((o) => `\`${o.name}\``).join(', ')}${deprecated.length > 60 ? ', ...' : ''}` : ''}. Parameters marked deprecated: ${deprecatedParams}. Marks inside schemas (fields, values): ${marks}${marks ? `, in ${top(markedSchemas, 30)}` : ''}.`, '');
 
     out.push('### Lists and paging (item 6.2)', '');
     out.push(`- Query parameters that look like paging or ordering, with the number of operations that take them: ${top(pageParams, 20)}.`);
+    // Paging sent in the request body: the body's own fields, and those of an object named for it (`pagination.cursor`).
+    const bodyPaging = new Map();
+    for (const o of ops) {
+      const fields = new Map();
+      const read = (node, prefix, above) => {
+        const n = deref(doc, node); if (!n || typeof n !== 'object' || above.has(n)) return;
+        const here = new Set(above).add(n);
+        for (const [k, raw] of Object.entries(n.properties || {})) { const f = deref(doc, raw) || {}; fields.set(prefix + k, [k, f]); if (!prefix && /^(page|paging|pagination)$/i.test(k)) read(f, `${k}.`, here); }
+        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of Array.isArray(n[key]) ? n[key] : []) read(sub, prefix, here);
+      };
+      for (const c of Object.values(deref(doc, o.op.requestBody)?.content || {})) read(c?.schema, '', new Set());
+      for (const p of params(o)) if (p.in === 'body') read(p.schema, '', new Set()); else if (p.in === 'formData') fields.set(p.name, [p.name, p]);
+      const isNumber = (f) => [f.type].flat().some((t) => t === 'integer' || t === 'number');
+      const has = (re) => [...fields.values()].some(([k, f]) => re.test(snake(k)) && isNumber(f));
+      const inPagingObject = [...fields].some(([name, [k]]) => name !== k && maybePaging(k));
+      if (!inPagingObject && !(has(/^limit$/) && has(/^(offset|page)$/)) && ![...fields.values()].some(([k, f]) => pagingName(k) || (pageSizeName(k) && isNumber(f)))) continue;
+      for (const [name, [k]] of fields) if (pagingName(k) || maybePaging(k)) count(bodyPaging, name);
+    }
+    if (bodyPaging.size) out.push(`- Fields of a request body that look like paging or ordering, with the number of operations that take them: ${top(bodyPaging, 20)}.`);
     const xPage = ops.filter((o) => Object.keys(o.op).some((k) => /^x-.*pag/i.test(k))).length;
     if (xPage) out.push(`- ${plural(xPage, 'operation')} carry a pagination extension.`);
     out.push('');
@@ -566,7 +616,7 @@ function cmdFacts(prj) {
         const n = deref(doc, node); if (!n || typeof n !== 'object' || above.has(n) || depth > 12 || found.size >= 200) return;
         const here = new Set(above).add(n);
         for (const [k, prop] of Object.entries(n.properties || {})) { const d = deref(doc, prop); if (d && typeof d === 'object') { const name = at ? `${at}.${k}` : k; if (d.default !== undefined) found.add(name); walk(d, here, name, depth + 1); } }
-        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of n[key] || []) walk(sub, here, at, depth + 1);
+        for (const key of ['allOf', 'oneOf', 'anyOf']) for (const sub of Array.isArray(n[key]) ? n[key] : []) walk(sub, here, at, depth + 1);
         if (n.items) walk(n.items, here, `${at}[]`, depth + 1);
       };
       for (const c of Object.values(deref(doc, o.op.requestBody)?.content || {})) walk(c?.schema, new Set(), '', 0);
@@ -624,6 +674,8 @@ function loadWork(prj) {
   if (isDir(rdir)) for (const f of fs.readdirSync(rdir).filter((x) => x.endsWith('.json')).sort(natural)) {
     try { recipes.push({ at: `recipes/${f}`, id: f.replace(/\.json$/, ''), r: JSON.parse(readText(path.join(rdir, f))) }); } catch (e) { errors.push(`recipes/${f}: not JSON (${e.message})`); }
   }
+  const plan = path.join(prj.work, 'plan.md');
+  knowCredentials([...[...records, ...recipes].map((x) => JSON.stringify(x.r)), isFile(plan) ? readText(plan) : ''].join('\n'));
   return { records, applies, recipes, errors };
 }
 
@@ -637,10 +689,22 @@ function saveRecords(work) {
 
 const SECRETS = [
   /\b(sk|rk|pk)_live_[A-Za-z0-9]{12,}/, /\bsk_test_[A-Za-z0-9]{20,}/, /\bpdl_(live|sdbx)_apikey_[A-Za-z0-9_]{12,}/, /\bAKIA[0-9A-Z]{16}\b/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bBearer\s+[A-Za-z0-9._~+/-]{24,}=*/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\b(ntn|nrt|secret)_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])[A-Za-z0-9]{20,}/, /\bBearer\s+[A-Za-z0-9._~+/-]{24,}=*/,
   /\b(api[_-]?key|secret|token|password|passwd|authorization)\\?["']?\s*[:=]\s*\\?["'](?=[^"'\\]*\d)(?=[^"'\\]*[A-Za-z])[A-Za-z0-9_\-+/=]{24,}\\?["']/i,
 ];
-const secretIn = (text) => SECRETS.find((re) => re.test(text)) || null;
+// The credential variables the plan, the records and the recipes name, with their values when this shell has them: a format list never
+// knows every provider. Only names that end in a word for a secret count (not TOKEN_URL), and only values long and mixed enough not to be a word.
+const CREDENTIALS = new Map();
+function knowCredentials(text) {
+  CREDENTIALS.clear();
+  for (const name of new Set(text.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g) || [])) {
+    const value = (process.env[name] || '').trim();
+    if (!/_(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(_(TEST|SANDBOX|DEV|STAGING|LIVE|PROD|PRODUCTION|\d+))?$/.test(name) || /(^|_)(PUBLIC|PUBLISHABLE)(_|$)/.test(name)) continue;
+    if (value.length >= 16 && /\d/.test(value) && /[A-Za-z]/.test(value) && !/\s|^[a-z]+:\/\//i.test(value)) CREDENTIALS.set(name, value);
+  }
+}
+// What was found, never the value: a pattern of the list, or the name of the variable.
+const secretIn = (text) => SECRETS.find((re) => re.test(text)) || [...CREDENTIALS].filter(([, value]) => text.includes(value)).map(([name]) => `the value of ${name}; if that is a fixed test credential, unset the variable in this shell`)[0] || null;
 
 function checkSource(s, where, prj, api, errors) {
   const p = (msg) => errors.push(`${where}: ${msg}`);
@@ -1007,6 +1071,7 @@ function renderGuide(prj, api, work, applies) {
   files['index.md'] = [`# ${api.title}: API guide`, '',
     `${plural(core.length, 'fact')} about ${api.title} beyond its request and response contracts, ${plural(work.recipes.length, 'recipe')}${hosts.length ? ` and ${plural(hosts.length, 'host adapter')}` : ''}.`, '',
     '- Open the file of the stage the work is in, not the whole folder.',
+    '- Write every call with the SDK this plugin bundles, also in an example or in the answer to a question, never with the provider\'s own client library or raw HTTP. Its names are in the SDK map: do not write them from memory. When the project already uses another client, say so and ask before mixing the two.',
     '- A rule about one operation is in `business-rules/`, and the contract of each operation is in the SDK map. This folder does not repeat them.',
     '- Each line ends with its evidence (`stated` by a source, `observed` in a sandbox call, `both`, `authored` by the provider, or `pattern`, a practice this guide recommends that the provider does not state), its sources and its id.', '',
     ...mdTable(['ID', 'Item', 'Variant', 'File', 'Records', 'Evidence'], rows), '',
@@ -1524,7 +1589,9 @@ function languageSkill(prj, api, work, rendered, lang, slug) {
   const out = ['---', `name: ${JSON.stringify(name)}`, `description: ${JSON.stringify(description)}`, '---', '', `# ${api.title} guide (${L})`, '',
     `This skill holds the code. The facts are in \`<plugin-root>/api-guide/\` (the plugin root is the directory holding \`skills/\`): read \`api-guide/index.md\` before any other file there, a recipe included, then only the files of the stage the work is in. It is the one place that says which file holds which fact: a long part is split over several files, and the names alone do not show it. \`${lang}-integrate-${slug}\` stays the SDK workflow, and every call goes through the SDK.`, ''];
   if (work.recipes.length) out.push('## Goals and recipes', '', 'Read `api-guide/index.md` first, then the recipe of the goal.', '', ...mdTable(['Goal', 'Built', 'Recipe'], work.recipes.map((x) => [x.r.goal, x.r.default ? 'by default' : 'on request', `\`api-guide/recipes/${x.id}.md\``])), '');
-  const section = (title, id, intro) => { const rs = recs(id); if (rs.length) out.push(`## ${title}`, '', ...(intro ? [intro, ''] : []), ...rs.map((r, k) => `${k + 1}. ${sentence(r.statement)}`), ''); };
+  // Only the statement is shown here. A record with a table (the cases to try, say) names the file that holds it.
+  const seeTable = (r) => { if (!Object.entries(r.fields || {}).some(([k, v]) => /(^|_)table$/.test(k) && Array.isArray(v?.columns) && v.rows?.length)) return ''; const f = Object.keys(rendered.files).find((n) => !n.includes('/') && rendered.files[n].includes(`\`${r.id}\`)*`)); return f ? ` The table is in \`api-guide/${f}\`, at \`${r.id}\`: read all of it.` : ''; };
+  const section = (title, id, intro) => { const rs = recs(id); if (rs.length) out.push(`## ${title}`, '', ...(intro ? [intro, ''] : []), ...rs.map((r, k) => `${k + 1}. ${sentence(r.statement)}${seeTable(r)}`), ''); };
   section('Before you start', '11.2', 'Ask the user for these in one message, before creating anything. Fetch everything else yourself.');
   const files = codeFiles(prj, lang);
   for (const d of CODE_FOLDERS) {
@@ -1577,7 +1644,7 @@ function cmdAssemble(prj, opts) {
   if (index) {
     const file = path.join(skills, index, 'SKILL.md');
     const lines = readText(file).split('\n');
-    const row = `| API guide | How ${api.title} behaves beyond its contracts, and what to build with it: credentials and environments, paging, errors and limits, webhooks, recipes, testing, going live and operating. | \`api-guide/index.md\` at the plugin root (the directory holding \`skills/\`), the index of the folder. Open the file of the stage the work is in${made.length ? `; for code, the guide skill of the project's language: ${made.map((n) => `\`${n}\``).join(', ')}` : ''}. |`;
+    const row = `| API guide | How ${api.title} behaves beyond its contracts, and what to build with it: credentials and environments, paging, errors and limits, webhooks, recipes, testing, going live and operating. Also for a question about it: code in the answer uses this plugin's SDK. | \`api-guide/index.md\` at the plugin root (the directory holding \`skills/\`), the index of the folder. Open the file of the stage the work is in${made.length ? `; for code, the guide skill of the project's language: ${made.map((n) => `\`${n}\``).join(', ')}` : ''}. |`;
     const at = lines.findIndex((l) => l.startsWith('| API guide |'));
     if (at >= 0) lines[at] = row; else { let last = -1; lines.forEach((l, k) => { if (/^\|.*\|\s*$/.test(l)) last = k; }); if (last < 0) die(`${rel(plug, file)} has no table to add the API guide row to.`); lines.splice(last + 1, 0, row); }
     const d = lines.findIndex((l) => l.startsWith('description:'));

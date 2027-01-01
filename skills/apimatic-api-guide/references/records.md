@@ -43,10 +43,10 @@ A fact about one operation that the API enforces (a refusal, a side effect, a co
 
 | `kind` | Fields | Checked by `quotes` |
 |---|---|---|
-| `spec` | `path` under `spec/`, relative to `src/`; `line` or `null`; `quote` | The quote is in the file |
+| `spec` | `path` under `spec/`, relative to `src/`; `line` or `null`; `quote` | The quote is in the file; in a JSON definition, inside one string value |
 | `docs` | `path` under `content/`; `line` or `null`; `quote` | The quote is in the file |
 | `web` | `url` (https); `read`, the date as `YYYY-MM-DD`; `snapshot`, the saved text of the page under `guide-work/web/`; `quote` | The quote is in the snapshot |
-| `live` | `environment`; `operation`, a name from the definition or `"n/a"`; `status`; `date`; `evidence`, a file under `guide-work/live/`; `approved_by` when the environment is production | The evidence file exists and holds no secret |
+| `live` | `environment`, in the words of *live* in `sources.md`; `operation`, a name from the definition or `"n/a"`; `status`; `date`; `evidence`, a file under `guide-work/live/`; `approved_by` when the environment is production | The evidence file exists and holds no secret |
 | `authored` | `author`; `date`; `question`, what the author was asked; `answer`, what the author said | Author, date and question are there |
 | `sdk` | `path`, a file of the SDK or the plugin, relative to the plugin root. A file of the guide skill is named as it will be in the plugin, `skills/<language>/<language>-<api>-guide/...` | With `check --plugin`, a warning when the file is missing |
 | `pattern` | `reason`, one line: why the guide recommends this although no source states it | The field is there |
